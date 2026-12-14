@@ -1,0 +1,6 @@
+cache/
+build/
+out/
+__pycache__/
+*.class
+.ruff_cache/

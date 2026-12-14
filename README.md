@@ -1,0 +1,205 @@
+# lwjgl2-ime-fix
+
+LWJGL 2.9.x 的输入法修复分支。目标是让 Minecraft 老版本（LWJGL2 时代）在
+Windows / Linux 上能收到输入法提交的字符，而不是只能输入 ASCII。
+
+支持两条版本线：
+
+| 版本线 | 覆盖的 Minecraft | 官方 jar sha1 |
+|---|---|---|
+| `2.9.4-nightly-20150209` | 1.8.2 – 1.12.2（Windows/Linux） | `697517568c68e78ae0b4544145af031c81082dfe` |
+| `2.9.1` | 1.7.5 – 1.8.1 | `f58c5aabcef0e41718a564be9f8e412fff8db847` |
+
+1.8 / 1.8.1 用 `2.9.1`，1.8.2 起换成 `2.9.4-nightly-20150209`；macOS 从 1.8 起走
+`2.9.2-nightly-20140822`。1.7.2 及以前用 `2.9.0`，1.7.3 / 1.7.4 用
+`2.9.1-nightly-20131120`，见「待做」。1.13+（LWJGL3）不在本分支内。
+
+## 修了什么
+
+### Windows：字符以「未按下」入队，被游戏丢掉
+
+`WindowsKeyboard.handleChar` 把 `WM_CHAR` 送来的字符按 `state = 0` 入队：
+
+```java
+putEvent(0, (byte)0, event_char, millis, repeat);
+```
+
+Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
+`if (Keyboard.getEventKeyState()) { keyTyped(char, key) }`，`state = 0` 直接丢弃。
+输入法提交的字符只以 `WM_CHAR` 到达（`WM_IME_CHAR` 由 `DefWindowProc` 转换），
+没有配对的按键事件，于是永远进不了聊天栏。
+
+修法：把 `state` 改为 `1`，1.9–1.12 也从「按下」分支进入 `keyTyped`。`keyCode` 保持 0，
+避免触发 `keyTyped` 里 `keyCode == 1`（关界面）等分支。
+
+### Linux：三处
+
+1. **native 硬编码 `@im=none`**
+
+   `org_lwjgl_opengl_LinuxKeyboard.c` 在 `XOpenIM` 之前调用
+   `XSetLocaleModifiers("@im=none")`，X 输入法被彻底关掉，任何输入法都拿不到 IC。
+   修法：把该字符串抹成空串（等价于 `XSetLocaleModifiers("")`）。
+
+   该字符串在 `liblwjgl.so` / `liblwjgl64.so` 里各**恰好出现一次**，原地清零 9 字节即可，
+   不需要重新编译 native。
+
+2. **XIM 的事件被窗口判断挡掉**
+
+   `LinuxDisplay.processEvents` 里 `event_window != getWindow()` 排在
+   `event_buffer.filterEvent(...)` 之前，输入法协议消息（来自输入法自己的窗口）
+   还没到 `XFilterEvent` 就被 `continue` 掉。修法：先过滤，再判断窗口。
+
+3. **被输入法消费的按键没有上屏**
+
+   `XFilterEvent` 返回真表示按键被输入法消费，提交串只能用 `Xutf8LookupString`
+   对同一个事件取出；这类按键不会进入 `translateEvent`。修法：过滤命中时调用新增的
+   `LinuxKeyboard.handleIMEEvent`，把取出的字符按「按下」入队。
+
+   另外 `translateEvent` 里一次查出多个字符时，第 2..n 个字符原本也是 `state = 0`，
+   同样改成 `1`。
+
+## 产物
+
+内嵌物只有一个 ~30 KB 的补丁 jar：
+
+| 文件 | 大小 | 内容 |
+|---|---|---|
+| `out/lwjgl-ime-fix-<版本>.jar` | ~30 KB | 被改写的 3 个类及其内部类 |
+
+运行时需要的两个大文件都在用户机器上由官方文件生成，不进安装包。
+各产物的 `size` / `sha1` 记录在 `out/manifest.json`。
+
+## 接入启动器
+
+### 1. 文件覆盖
+
+两个文件都是先复制官方原件，再改副本。安装时全部生成，不按当前系统或架构裁剪。
+
+- `lwjgl-<版本>-ime-fix.jar`：把官方 `lwjgl-<版本>.jar` 复制到
+  `<libraries>/dmcl/lwjgl2-ime-fix/lwjgl-<版本>-ime-fix.jar`，再用补丁 jar 覆盖其中同名条目。
+- `lwjgl-platform-<版本>-ime-fix-natives-linux.jar`：内容只对 Linux 生效，但任何系统安装时都要生成。
+  把官方文件复制到 `<libraries>/dmcl/lwjgl2-ime-fix/lwjgl-platform-<版本>-ime-fix-natives-linux.jar`，
+  再把 `liblwjgl.so` / `liblwjgl64.so` 里的 `"@im=none\0"` 抹成 9 个 0。
+
+`<libraries>` 是版本的库目录，`dmcl/lwjgl2-ime-fix/...` 就是补丁条目里 `downloads` 的相对路径。
+官方原件在 `<libraries>` 下按 maven 坐标摆放；应用补丁前的原版 JSON（`dmcl-patches[0]`）
+里仍有它们的下载地址。
+
+覆盖这一步的参考实现见 `tools/repack.py`。
+
+生成时机最晚是第一次启动前。这两个文件没有下载地址，启动器只校验本地文件：缺失或与
+`sha1` / `size` 不符时直接报错（dmcl 的提示是「本地文件缺失且没有下载地址」），
+不会自己补下载。
+
+### 2. `dmcl-patches` 条目
+
+以 1.8.9 / 1.12.2 用的 `2.9.4-nightly-20150209` 为例（`rules` 必须与目标条目一致）：
+
+```json
+{
+  "name": "lwjgl2-ime-fix",
+  "version": "1",
+  "libraries": [
+    {
+      "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209",
+      "rules": [
+        { "action": "allow" },
+        { "action": "disallow", "os": { "name": "osx" } }
+      ],
+      "downloads": {
+        "artifact": {
+          "path": "dmcl/lwjgl2-ime-fix/lwjgl-2.9.4-nightly-20150209-ime-fix.jar",
+          "sha1": "3a616bd6a3ce243d66b6155bf4d4544a567b4811",
+          "size": 1045817
+        }
+      }
+    },
+    {
+      "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209",
+      "rules": [
+        { "action": "allow" },
+        { "action": "disallow", "os": { "name": "osx" } }
+      ],
+      "natives": {
+        "linux": "natives-linux",
+        "osx": "natives-osx",
+        "windows": "natives-windows"
+      },
+      "downloads": {
+        "classifiers": {
+          "natives-linux": {
+            "path": "dmcl/lwjgl2-ime-fix/lwjgl-platform-2.9.4-nightly-20150209-ime-fix-natives-linux.jar",
+            "sha1": "902f39c9bbd723d600c0dbb38ebd3975d1bb305f",
+            "size": 578662
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+要点：
+
+- 坐标与版本串沿用上游，不加后缀（版本不同就不会合并字段）。
+- 条目不写 `url`：文件由启动器生成，只做本地校验，缺失或内容不符会直接报错。
+- `rules` 从目标条目原样复制。
+- 只填 `natives-linux`。
+- `sha1` / `size` 用启动器实际生成的文件计算。
+
+`2.9.1`（1.7.5–1.8.1）的结构同上，`rules` 按目标版本复制：1.7.5–1.7.10 没有 `rules`，
+1.8 / 1.8.1 是 `allow` + `disallow osx`。
+
+## 构建
+
+需要 JDK（`javac --release 8` 可用）与 Python 3。
+
+```bash
+tools/build.py --check          # 校验上游源码与补丁差异，产出补丁 jar
+tools/build.py 2.9.1            # 只构建一条版本线
+tools/natives.py                # 产出全部版本线的 Linux natives jar
+tools/repack.py                 # 产出全部版本线的完整 jar（out/repacked/）
+```
+
+`--check` 做两件事：
+
+- 用**未改动**的上游源码重编译，`javap` 指令流必须与官方 class 一致
+  （同时证明上游 ref 选对了、`tools/stubs` 里的 opengles 桩没有副作用）；
+- 把补丁后的 class 与上游重编译结果做指令流 diff，差异必须落在预期位置：
+  `WindowsKeyboard` 只允许 `state` 0 → 1，`LinuxKeyboard` 必须新增 `handleIMEEvent`，
+  `LinuxDisplay` 必须把被输入法消费的事件派发给它。
+
+`tools/natives.py` 接受版本线名（如 `2.9.1`），不带参数时处理全部；官方 natives jar 的
+sha1 在 `TARGETS` 里校验。补丁 jar 与 natives jar 的 `size` / `sha1` 写进
+`out/manifest.json`。
+
+`cache/` 里放上游源码与官方 jar；缺失时自动从 GitHub / BMCLAPI 拉取，之后可离线构建。
+
+冒烟测试（需要一个 X 显示；Wayland 下走 XWayland）：
+
+```bash
+javac -cp cache/lwjgl-2.9.4-nightly-20150209.jar -d /tmp/probe tools/probe/ImeProbe.java
+java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
+    -Djava.library.path=/tmp/natives ImeProbe 10
+```
+
+它打印 `handleIMEEvent 存在: true`，并把键盘事件逐条打出来。把手动切到中文输入法后
+敲拼音再敲空格，应看到 `char` 为汉字的 `state=true` 事件。
+
+## 不解决
+
+- **候选框位置**：需要游戏把光标坐标告诉输入法，LWJGL2 没有这个 API；候选框由输入法
+  自己决定位置。
+- **输入法与游戏按键的冲突**：库只能拿到按键事件，判断不了「当前是不是在文本框里」。
+  要「进文本框才开输入法」，需要游戏侧（mod / agent）配合，本分支只提供可被调用的
+  `handleIMEEvent` 入口。
+- **Wayland 原生窗口**：LWJGL2 只会走 X11（Wayland 下即 XWayland）；XWayland 的 XIM
+  是否可用取决于发行版与输入法配置。
+- **1.13+**：LWJGL3 是另一套机制（GLFW/SDL），不在本分支内。
+
+## 待做
+
+- **macOS**：1.8 起的 `2.9.2-nightly-20140822`、1.7.5–1.8.1 的 `2.9.1` osx jar 走 Cocoa，
+  `insertText:` 是另一条 native 回调，需要单独的类改动与实机验证。
+- **1.7.4 及更早**：1.7.3 / 1.7.4 用 `2.9.1-nightly-20131120`，1.7.2 及以前用 `2.9.0`，
+  两条版本线各需要自己的类改动与 natives 补丁。

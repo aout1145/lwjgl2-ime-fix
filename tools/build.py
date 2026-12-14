@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""把输入法补丁编译成「类覆盖 jar」，并验证上游源码与产物。
+
+产物只有几十 KB：只含我们改写的三个类，安装时覆盖进官方 lwjgl.jar 的副本
+（步骤见 README）。
+
+用法：
+    tools/build.py                 # 构建全部目标
+    tools/build.py 2.9.1           # 只构建一个目标
+    tools/build.py --check         # 额外做上游等价性与增量校验
+
+官方 jar 默认从 cache/ 读取；缺失时按 --jar 指定，或允许联网下载。
+"""
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CACHE = ROOT / "cache"
+OUT = ROOT / "out"
+BUILD = ROOT / "build"
+
+TARGETS = {
+    "2.9.4-nightly-20150209": {
+        "ref": "e4b098c5e20b9f4465e3a5efc34cc40684df259d",
+        "jar": {
+            "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/lwjgl-2.9.4-nightly-20150209.jar",
+            "sha1": "697517568c68e78ae0b4544145af031c81082dfe",
+        },
+        "natives_linux": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209-natives-linux.jar",
+            "sha1": "931074f46c795d2f7b30ed6395df5715cfd7675b",
+        },
+    },
+    "2.9.1": {
+        "ref": "lwjgl2.9.1",
+        "jar": {
+            "path": "org/lwjgl/lwjgl/lwjgl/2.9.1/lwjgl-2.9.1.jar",
+            "sha1": "f58c5aabcef0e41718a564be9f8e412fff8db847",
+        },
+        "natives_linux": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1/lwjgl-platform-2.9.1-natives-linux.jar",
+            "sha1": "aa9aae879af8eb378e22cfc64db56ec2ca9a44d1",
+        },
+    },
+}
+
+CLASSES = ["WindowsKeyboard", "LinuxKeyboard", "LinuxDisplay"]
+
+
+def sha1(path: pathlib.Path) -> str:
+    digest = hashlib.sha1()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run(*args: str) -> None:
+    result = subprocess.run(args, capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stdout + result.stderr)
+        raise SystemExit(f"失败: {' '.join(args)}")
+
+
+def fetch_cached(
+    path: pathlib.Path, extra: str | None, url: str, expected: str
+) -> pathlib.Path:
+    """cache 命中就直接用；否则从 --jar 复制或联网下载，再用官方 sha1 校验。"""
+    if not path.exists():
+        if extra:
+            source = pathlib.Path(extra)
+            if not source.exists():
+                raise SystemExit(f"找不到 {source}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, path)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            print(f"下载 {url}")
+            with urllib.request.urlopen(url, timeout=120) as response:
+                path.write_bytes(response.read())
+    actual = sha1(path)
+    if actual != expected:
+        raise SystemExit(f"{path} sha1 不符：{actual} != {expected}")
+    return path
+
+
+def official_jar(target: str, extra: str | None) -> pathlib.Path:
+    path = CACHE / f"lwjgl-{target}.jar"
+    url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['jar']['path']}"
+    return fetch_cached(path, extra, url, TARGETS[target]["jar"]["sha1"])
+
+
+def official_natives_linux(target: str, extra: str | None = None) -> pathlib.Path:
+    path = CACHE / f"lwjgl-platform-{target}-natives-linux.jar"
+    url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['natives_linux']['path']}"
+    return fetch_cached(path, extra, url, TARGETS[target]["natives_linux"]["sha1"])
+
+
+def fetch_source(target: str, name: str) -> pathlib.Path:
+    path = CACHE / "src" / target / f"{name}.java"
+    if not path.exists():
+        ref = TARGETS[target]["ref"]
+        url = f"https://raw.githubusercontent.com/LWJGL/lwjgl/{ref}/src/java/org/lwjgl/opengl/{name}.java"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        print(f"下载 {url}")
+        with urllib.request.urlopen(url, timeout=60) as response:
+            path.write_bytes(response.read())
+    return path
+
+
+def stubs() -> pathlib.Path:
+    classes = BUILD / "stubs"
+    if classes.exists():
+        return classes
+    classes.mkdir(parents=True)
+    sources = sorted((ROOT / "tools" / "stubs").rglob("*.java"))
+    run("javac", "--release", "8", "-nowarn", "-d", str(classes), *map(str, sources))
+    return classes
+
+
+def javap(class_file: pathlib.Path) -> str:
+    result = subprocess.run(
+        ["javap", "-p", "-c", str(class_file)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout
+
+
+def normalize(text: str) -> str:
+    """抹掉常量池编号、指令偏移、分支目标与异常表位置，只比较指令流。"""
+    lines = []
+    in_switch = False
+    in_table = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        # 异常表在不同 javac 之间有无「自覆盖」行，作为编码差异整体跳过
+        if in_table:
+            if re.match(r"^from\s+to\s+target\s+type$", line) or re.match(
+                r"^\d+\s+\d+\s+\d+\s+(Class .*|any)$", line
+            ):
+                continue
+            in_table = False
+        if line == "Exception table:":
+            in_table = True
+            continue
+        if in_switch:
+            if line == "}":
+                in_switch = False
+                lines.append("}")
+            else:
+                lines.append("#T")
+            continue
+        if line.startswith("lookupswitch") or line.startswith("tableswitch"):
+            in_switch = True
+            lines.append(line)
+            continue
+        if re.match(r"^\d+\s+\d+\s+\d+\s+(Class .*|any)$", line):
+            lines.append("#T #T #T " + line.split(" ", 3)[3])
+            continue
+        if re.match(r"^\d+\s+\d+\s+\d+\s+\w+$", line):  # 栈映射帧
+            continue
+        line = re.sub(r"#\d+", "#N", line)
+        # ldc 与 ldc_w 只是常量池索引宽度不同，语义一致
+        line = line.replace("ldc_w ", "ldc ")
+        line = re.sub(r"// (int|long|float|double) .*$", r"// \1", line)
+        if re.match(r"^-?\d+: -?\d+$", line):
+            lines.append("#T")
+            continue
+        line = re.sub(r"^-?\d+:\s*", "", line)
+        line = re.sub(r"\s+", " ", line).strip()
+        line = re.sub(r"^(if\w+|goto|jsr|goto_w|jsr_w) -?\d+$", r"\1 #T", line)
+        if line.startswith("default: "):
+            line = "default: #T"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def instruction_diff(
+    upstream_class: pathlib.Path, patched_class: pathlib.Path
+) -> list[str]:
+    """只比较指令流，返回 + / - 行。"""
+    old = normalize(javap(upstream_class)).splitlines()
+    new = normalize(javap(patched_class)).splitlines()
+    return [
+        line
+        for line in difflib.unified_diff(old, new, lineterm="")
+        if line[:1] in "+-" and not line.startswith(("+++", "---"))
+    ]
+
+
+def check_patch(upstream: pathlib.Path, patched: pathlib.Path) -> None:
+    """补丁必须改在预期位置；「能编译」证明不了补丁生效。"""
+    relative = pathlib.Path("org/lwjgl/opengl")
+    diffs = {
+        name: instruction_diff(
+            upstream / relative / f"{name}.class",
+            patched / relative / f"{name}.class",
+        )
+        for name in CLASSES
+    }
+    for name, lines in diffs.items():
+        if not lines:
+            raise SystemExit(f"{name}: 补丁没有改变指令流")
+        added = sum(line.startswith("+") for line in lines)
+        print(f"  增量校验通过: {name} (+{added}/-{len(lines) - added})")
+
+    # 字符事件必须以「按下」入队，Windows 侧除此之外不许动别的指令
+    if diffs["WindowsKeyboard"] != ["-iconst_0", "+iconst_1"]:
+        raise SystemExit("WindowsKeyboard: handleChar 的改动不止 state 0 → 1")
+
+    # 多字符分支同样按「按下」入队，并新增被 XFilterEvent 命中时调用的入口
+    linux_keyboard = "\n".join(diffs["LinuxKeyboard"])
+    if "-iconst_0" not in linux_keyboard or "+iconst_1" not in linux_keyboard:
+        raise SystemExit("LinuxKeyboard: 多字符分支没有改成按「按下」入队")
+    if "void handleIMEEvent(org.lwjgl.opengl.LinuxEvent)" not in linux_keyboard:
+        raise SystemExit("LinuxKeyboard: 缺少 handleIMEEvent")
+    if "LinuxKeyboard.handleIMEEvent" not in "\n".join(diffs["LinuxDisplay"]):
+        raise SystemExit("LinuxDisplay: 输入法消费的事件没有派发给 handleIMEEvent")
+
+
+def compare_with_official(
+    target: str, jar: pathlib.Path, work: pathlib.Path
+) -> pathlib.Path:
+    """用上游源码重编译，逐条比较指令流，证明源码版本对得上、桩类没有副作用。"""
+    upstream_classes = work / "upstream"
+    upstream_classes.mkdir(parents=True)
+    sources = [fetch_source(target, name) for name in CLASSES]
+    run(
+        "javac",
+        "--release",
+        "8",
+        "-nowarn",
+        "-cp",
+        f"{stubs()}{os.pathsep}{jar}",
+        "-d",
+        str(upstream_classes),
+        *map(str, sources),
+    )
+    reference = work / "official"
+    reference.mkdir()
+    with zipfile.ZipFile(jar) as archive:
+        for name in CLASSES:
+            member = f"org/lwjgl/opengl/{name}.class"
+            archive.extract(member, reference)
+    for name in CLASSES:
+        built = upstream_classes / "org/lwjgl/opengl" / f"{name}.class"
+        official = reference / "org/lwjgl/opengl" / f"{name}.class"
+        if normalize(javap(built)) != normalize(javap(official)):
+            raise SystemExit(f"{target} {name}: 上游源码重编译结果与官方 class 不一致")
+        print(f"  等价性校验通过: {name}")
+    return upstream_classes
+
+
+def build(target: str, jar_override: str | None, check: bool) -> dict:
+    jar = official_jar(target, jar_override)
+    work = BUILD / target
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+
+    upstream = None
+    if check:
+        print(f"{target}: 校验上游源码")
+        upstream = compare_with_official(target, jar, work / "check")
+
+    classes = work / "classes"
+    classes.mkdir()
+    sources = sorted(
+        (ROOT / "src" / target / "org" / "lwjgl" / "opengl").glob("*.java")
+    )
+    run(
+        "javac",
+        "--release",
+        "8",
+        "-nowarn",
+        "-cp",
+        f"{stubs()}{os.pathsep}{jar}",
+        "-d",
+        str(classes),
+        *map(str, sources),
+    )
+
+    if check:
+        print(f"{target}: 校验补丁")
+        check_patch(upstream, classes)
+
+    OUT.mkdir(exist_ok=True)
+    output = OUT / f"lwjgl-ime-fix-{target}.jar"
+    members = sorted(
+        path
+        for path in classes.rglob("*.class")
+        if path.name.split("$")[0].removesuffix(".class") in CLASSES
+    )
+    # 固定时间戳，保证同一输入两次构建得到相同的 sha1
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in members:
+            info = zipfile.ZipInfo(
+                path.relative_to(classes).as_posix(), (1980, 1, 1, 0, 0, 0)
+            )
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, path.read_bytes())
+
+    return {
+        "target": target,
+        "artifact": output.name,
+        "size": output.stat().st_size,
+        "sha1": sha1(output),
+        "classes": [path.name for path in members],
+    }
+
+
+def update_manifest(entries: list[dict]) -> None:
+    """合并写回 out/manifest.json：同一 artifact 覆盖，其余条目保留。"""
+    path = OUT / "manifest.json"
+    merged = {}
+    if path.exists():
+        for entry in json.loads(path.read_text()):
+            merged[entry["artifact"]] = entry
+    for entry in entries:
+        merged[entry["artifact"]] = entry
+    text = json.dumps(
+        [merged[name] for name in sorted(merged)], ensure_ascii=False, indent=2
+    )
+    path.write_text(text + "\n")
+
+
+def main(argv: list[str]) -> int:
+    targets = [arg for arg in argv if not arg.startswith("--") and arg in TARGETS]
+    jar_override = None
+    if "--jar" in argv:
+        position = argv.index("--jar")
+        if position + 1 == len(argv):
+            raise SystemExit("--jar 后面缺少路径")
+        jar_override = argv[position + 1]
+    if not targets:
+        targets = list(TARGETS)
+    check = "--check" in argv
+
+    report = []
+    for target in targets:
+        print(f"== {target}")
+        report.append(build(target, jar_override, check))
+
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    update_manifest(report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
