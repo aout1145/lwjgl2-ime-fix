@@ -77,15 +77,28 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
 
 两个文件都是先复制官方原件，再改副本。安装时全部生成，不按当前系统或架构裁剪。
 
-- `lwjgl-<版本>-ime-fix.jar`：把官方 `lwjgl-<版本>.jar` 复制到
-  `<libraries>/dmcl/lwjgl2-ime-fix/lwjgl-<版本>-ime-fix.jar`，再用补丁 jar 覆盖其中同名条目。
-- `lwjgl-platform-<版本>-ime-fix-natives-linux.jar`：内容只对 Linux 生效，但任何系统安装时都要生成。
-  把官方文件复制到 `<libraries>/dmcl/lwjgl2-ime-fix/lwjgl-platform-<版本>-ime-fix-natives-linux.jar`，
-  再把 `liblwjgl.so` / `liblwjgl64.so` 里的 `"@im=none\0"` 抹成 9 个 0。
+补丁库的 `name` 沿用官方坐标，只把版本串换成「上游版本-本项目版本-ime-fix」，这样本地
+路径就是标准 maven 布局，可以直接由 `name` 算出来；不同补丁版本落在不同目录，不会和
+官方文件或别的补丁版本冲突。
 
-`<libraries>` 是版本的库目录，`dmcl/lwjgl2-ime-fix/...` 就是补丁条目里 `downloads` 的相对路径。
-官方原件在 `<libraries>` 下按 maven 坐标摆放；应用补丁前的原版 JSON（`dmcl-patches[0]`）
-里仍有它们的下载地址。
+- `org.lwjgl.lwjgl:lwjgl:<版本串>`：把官方 `lwjgl.jar` 复制到
+  `<libraries>/org/lwjgl/lwjgl/lwjgl/<版本串>/lwjgl-<版本串>.jar`，再用补丁 jar 覆盖
+  其中同名条目。`<版本串>` 如 `2.9.4-nightly-20150209-0.0.3-ime-fix`。
+- `org.lwjgl.lwjgl:lwjgl-platform:<版本串>`：内容只对 Linux 生效，但任何系统安装时都要
+  生成。把官方 natives jar 复制到
+  `<libraries>/org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-linux.jar`，
+  再把 `liblwjgl.so` / `liblwjgl64.so` 里的 `"@im=none\0"` 抹成 9 个 0。分类器仍是
+  `natives-linux`。
+
+`<libraries>` 是版本的库目录。路径不能随便定：按 maven 坐标推导
+`group/artifact/version/artifact-version[-classifier].jar`，`downloads` 里的 `path`
+必须等于推导值（natives 分类器用 `<name>:natives-linux` 推导）。`<本项目版本>` 是
+release tag 去掉 `v`（如 `0.0.3`），不是 LWJGL 版本：`libraries` 在多个实例间共享，
+版本串不同就落在不同目录，不同实例钉不同补丁版本也不会互相覆盖，旧实例的 `sha1` /
+`size` 还能对上。
+
+官方原件在 `<libraries>` 下按 maven 坐标摆放；应用补丁前的原版 JSON
+（`dmcl-patches[0]`）里仍有它们的下载地址。
 
 覆盖这一步的参考实现见 `tools/repack.py`。
 
@@ -100,24 +113,24 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
 ```json
 {
   "name": "lwjgl2-ime-fix",
-  "version": "1",
+  "version": "0.0.3",
   "libraries": [
     {
-      "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209",
+      "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209-0.0.3-ime-fix",
       "rules": [
         { "action": "allow" },
         { "action": "disallow", "os": { "name": "osx" } }
       ],
       "downloads": {
         "artifact": {
-          "path": "dmcl/lwjgl2-ime-fix/lwjgl-2.9.4-nightly-20150209-ime-fix.jar",
+          "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209-0.0.3-ime-fix/lwjgl-2.9.4-nightly-20150209-0.0.3-ime-fix.jar",
           "sha1": "8bf0216811faad73d5f75daa12533bbfdda940d3",
           "size": 1045730
         }
       }
     },
     {
-      "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209",
+      "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209-0.0.3-ime-fix",
       "rules": [
         { "action": "allow" },
         { "action": "disallow", "os": { "name": "osx" } }
@@ -130,7 +143,7 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
       "downloads": {
         "classifiers": {
           "natives-linux": {
-            "path": "dmcl/lwjgl2-ime-fix/lwjgl-platform-2.9.4-nightly-20150209-ime-fix-natives-linux.jar",
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209-0.0.3-ime-fix/lwjgl-platform-2.9.4-nightly-20150209-0.0.3-ime-fix-natives-linux.jar",
             "sha1": "902f39c9bbd723d600c0dbb38ebd3975d1bb305f",
             "size": 578662
           }
@@ -143,14 +156,17 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
 
 要点：
 
-- 坐标与版本串沿用上游，不加后缀（版本不同就不会合并字段）。
+- 版本串是 `<上游版本>-<本项目版本>-ime-fix`。启动器按 `group:artifact` 合并库并取版本
+  高者，这个串比上游高（`version-compare` 实测）；`-ime-fix` 必须放最末，写成
+  `…-ime-fix-0.0.3` 会被当成预发布，反而比上游低。
+- `path` 必须是 maven 布局的推导值；natives 分类器固定 `natives-linux`。
 - 条目不写 `url`：文件由启动器生成，只做本地校验，缺失或内容不符会直接报错。
 - `rules` 从目标条目原样复制。
 - 只填 `natives-linux`。
 - `sha1` / `size` 用启动器实际生成的文件计算。
 
-`2.9.1`（1.7.5–1.8.1）的结构同上，`rules` 按目标版本复制：1.7.5–1.7.10 没有 `rules`，
-1.8 / 1.8.1 是 `allow` + `disallow osx`。
+`2.9.1`（1.7.5–1.8.1）的结构同上，版本串是 `2.9.1-0.0.3-ime-fix`，`rules` 按目标版本
+复制：1.7.5–1.7.10 没有 `rules`，1.8 / 1.8.1 是 `allow` + `disallow osx`。
 
 ## 构建
 
