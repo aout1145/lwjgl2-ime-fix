@@ -364,23 +364,4 @@ final class LinuxKeyboard {
 		}
 		return false;
 	}
-
-	/**
-	 * 处理被输入法消费掉的按键。
-	 *
-	 * XIM 的提交串只能在对该按键调用过 XFilterEvent 之后用 Xutf8LookupString 取出，
-	 * 而这类按键不会进入 {@link #translateEvent}。这里按「按下」入队：keycode 固定为 0，
-	 * 免得提交串带上回车、空格的 keycode 触发按键绑定；X 的事件时间是毫秒，与
-	 * handleKeyEvent 一样换算成纳秒。
-	 */
-	void handleIMEEvent(LinuxEvent event) {
-		switch (event.getType()) {
-			case LinuxEvent.KeyPress: /* Fall through */
-			case LinuxEvent.KeyRelease:
-				break;
-			default:
-				return;
-		}
-		translateEvent(event.getKeyAddress(), 0, (byte)1, event.getKeyTime() * 1000000L, false);
-	}
 }

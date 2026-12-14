@@ -204,34 +204,61 @@ def instruction_diff(
     ]
 
 
-def check_patch(upstream: pathlib.Path, patched: pathlib.Path) -> None:
-    """补丁必须改在预期位置；「能编译」证明不了补丁生效。"""
-    relative = pathlib.Path("org/lwjgl/opengl")
-    diffs = {
-        name: instruction_diff(
-            upstream / relative / f"{name}.class",
-            patched / relative / f"{name}.class",
-        )
-        for name in CLASSES
+METHOD_LINE = re.compile(r"^  .+?([\w$<>]+)\([^;]*\);$")
+
+
+def method_bodies(class_file: pathlib.Path) -> dict[str, str]:
+    """按 javap 的方法签名把指令流切开，返回 {方法名: 方法体}。"""
+    bodies: dict[str, str] = {}
+    name: str | None = None
+    lines: list[str] = []
+    for line in javap(class_file).splitlines():
+        match = METHOD_LINE.match(line)
+        if match or line == "  static {};":
+            if name is not None:
+                bodies[name] = "\n".join(lines)
+            name, lines = (match.group(1) if match else "<clinit>"), []
+        elif name is not None:
+            lines.append(line)
+    if name is not None:
+        bodies[name] = "\n".join(lines)
+    return bodies
+
+
+def changed_methods(
+    upstream_class: pathlib.Path, patched_class: pathlib.Path
+) -> set[str]:
+    """补丁改变了上游 class 的哪些方法；新增和删除的方法也算。"""
+    old = method_bodies(upstream_class)
+    new = method_bodies(patched_class)
+    return {
+        name
+        for name in old.keys() | new.keys()
+        if normalize(old.get(name, "")) != normalize(new.get(name, ""))
     }
-    for name, lines in diffs.items():
-        if not lines:
-            raise SystemExit(f"{name}: 补丁没有改变指令流")
-        added = sum(line.startswith("+") for line in lines)
-        print(f"  增量校验通过: {name} (+{added}/-{len(lines) - added})")
 
-    # 字符事件必须以「按下」入队，Windows 侧除此之外不许动别的指令
-    if diffs["WindowsKeyboard"] != ["-iconst_0", "+iconst_1"]:
-        raise SystemExit("WindowsKeyboard: handleChar 的改动不止 state 0 → 1")
 
-    # 多字符分支同样按「按下」入队，并新增被 XFilterEvent 命中时调用的入口
-    linux_keyboard = "\n".join(diffs["LinuxKeyboard"])
-    if "-iconst_0" not in linux_keyboard or "+iconst_1" not in linux_keyboard:
-        raise SystemExit("LinuxKeyboard: 多字符分支没有改成按「按下」入队")
-    if "void handleIMEEvent(org.lwjgl.opengl.LinuxEvent)" not in linux_keyboard:
-        raise SystemExit("LinuxKeyboard: 缺少 handleIMEEvent")
-    if "LinuxKeyboard.handleIMEEvent" not in "\n".join(diffs["LinuxDisplay"]):
-        raise SystemExit("LinuxDisplay: 输入法消费的事件没有派发给 handleIMEEvent")
+def check_patch(upstream: pathlib.Path, patched: pathlib.Path) -> None:
+    """补丁只允许改这些方法；具体改法由源码 review 与冒烟测试确认。"""
+    relative = pathlib.Path("org/lwjgl/opengl")
+    expected = {
+        "WindowsKeyboard": {"handleChar"},
+        "LinuxKeyboard": {"translateEvent"},
+        "LinuxDisplay": {"processEvents"},
+    }
+    for name, want in expected.items():
+        upstream_class = upstream / relative / f"{name}.class"
+        patched_class = patched / relative / f"{name}.class"
+        changed = changed_methods(upstream_class, patched_class)
+        if changed != want:
+            sys.stderr.write(
+                "\n".join(instruction_diff(upstream_class, patched_class)) + "\n"
+            )
+            raise SystemExit(
+                f"{name}: 补丁应只改 {', '.join(sorted(want))}，"
+                f"实际改了 {', '.join(sorted(changed)) or '无'}"
+            )
+        print(f"  增量校验通过: {name}.{', '.join(sorted(changed))}")
 
 
 def compare_with_official(

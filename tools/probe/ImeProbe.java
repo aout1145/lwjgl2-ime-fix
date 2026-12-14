@@ -16,8 +16,6 @@ public class ImeProbe {
 
 		Class<?> keyboard = Class.forName("org.lwjgl.opengl.LinuxKeyboard");
 		System.out.println("LinuxKeyboard 来自: " + keyboard.getProtectionDomain().getCodeSource().getLocation());
-		System.out.println("handleIMEEvent 存在: "
-				+ java.util.Arrays.stream(keyboard.getDeclaredMethods()).anyMatch(m -> m.getName().equals("handleIMEEvent")));
 
 		Display.setTitle("dmcl-ime probe");
 		Display.create();

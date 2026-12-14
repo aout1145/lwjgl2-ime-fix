@@ -852,13 +852,10 @@ final class LinuxDisplay implements DisplayImplementation {
 			long event_window = event_buffer.getWindow();
 			relayEventToParent(event_buffer);
 			// XIM 的协议消息来自输入法自己的窗口，必须先经过 XFilterEvent，否则输入法
-			// 收不到事件、无法开始合成。被消费掉的按键仍要取出提交的字符，否则只能
-			// 合成、无法上屏。
-			if (event_buffer.filterEvent(event_window)) {
-				if (keyboard != null)
-					keyboard.handleIMEEvent(event_buffer);
+			// 收不到事件、无法开始合成。提交的字符串由 Xlib 以 keycode = 0 的合成
+			// KeyPress 放回队列，交给下面的正常按键分支处理。
+			if (event_buffer.filterEvent(event_window))
 				continue;
-			}
 			if (event_window != getWindow() ||
 					(mouse != null && mouse.filterEvent(grab, shouldWarpPointer(), event_buffer)) ||
 					 (keyboard != null && keyboard.filterEvent(event_buffer)))

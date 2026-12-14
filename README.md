@@ -49,13 +49,15 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
    `event_buffer.filterEvent(...)` 之前，输入法协议消息（来自输入法自己的窗口）
    还没到 `XFilterEvent` 就被 `continue` 掉。修法：先过滤，再判断窗口。
 
-3. **被输入法消费的按键没有上屏**
+3. **被输入法消费的按键不能再取一次字符**
 
-   `XFilterEvent` 返回真表示按键被输入法消费，提交串只能用 `Xutf8LookupString`
-   对同一个事件取出；这类按键不会进入 `translateEvent`。修法：过滤命中时调用新增的
-   `LinuxKeyboard.handleIMEEvent`，把取出的字符按「按下」入队。
+   XIM 的提交串不是从「被 `XFilterEvent` 命中的按键」上取的：Xlib 收到提交后会把一个
+   `keycode = 0` 的合成 `KeyPress` 放回事件队列，应用照常处理它，`Xutf8LookupString`
+   才会返回提交串。若对被命中的原始按键再查一次，Xlib 退回普通 keysym 查找，返回的是
+   该按键自己的字符（拼音字母、空格），于是「a + 空格 + 提交的汉字」一起上屏。
+   修法：命中即丢弃，只保留 `translateEvent` 这一条正常路径。
 
-   另外 `translateEvent` 里一次查出多个字符时，第 2..n 个字符原本也是 `state = 0`，
+   另外，`translateEvent` 里一次查出多个字符时，第 2..n 个字符原本也是 `state = 0`，
    同样改成 `1`。
 
 ## 产物
@@ -109,8 +111,8 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
       "downloads": {
         "artifact": {
           "path": "dmcl/lwjgl2-ime-fix/lwjgl-2.9.4-nightly-20150209-ime-fix.jar",
-          "sha1": "3a616bd6a3ce243d66b6155bf4d4544a567b4811",
-          "size": 1045817
+          "sha1": "8bf0216811faad73d5f75daa12533bbfdda940d3",
+          "size": 1045730
         }
       }
     },
@@ -165,9 +167,9 @@ tools/repack.py                 # 产出全部版本线的完整 jar（out/repac
 
 - 用**未改动**的上游源码重编译，`javap` 指令流必须与官方 class 一致
   （同时证明上游 ref 选对了、`tools/stubs` 里的 opengles 桩没有副作用）；
-- 把补丁后的 class 与上游重编译结果做指令流 diff，差异必须落在预期位置：
-  `WindowsKeyboard` 只允许 `state` 0 → 1，`LinuxKeyboard` 必须新增 `handleIMEEvent`，
-  `LinuxDisplay` 必须把被输入法消费的事件派发给它。
+- 把补丁后的 class 与上游重编译结果按方法比较：指令流发生变化的方法必须正好是
+  `WindowsKeyboard.handleChar`、`LinuxKeyboard.translateEvent`、
+  `LinuxDisplay.processEvents`，失败时打印指令 diff。
 
 `tools/natives.py` 接受版本线名（如 `2.9.1`），不带参数时处理全部；官方 natives jar 的
 sha1 在 `TARGETS` 里校验。补丁 jar 与 natives jar 的 `size` / `sha1` 写进
@@ -183,16 +185,15 @@ java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
     -Djava.library.path=/tmp/natives ImeProbe 10
 ```
 
-它打印 `handleIMEEvent 存在: true`，并把键盘事件逐条打出来。把手动切到中文输入法后
-敲拼音再敲空格，应看到 `char` 为汉字的 `state=true` 事件。
+它把键盘事件逐条打出来。手动切到中文输入法后敲拼音再敲空格，应看到 `char` 为汉字的
+`state=true` 事件；拼音字母和那个空格不应出现在事件里。
 
 ## 不解决
 
 - **候选框位置**：需要游戏把光标坐标告诉输入法，LWJGL2 没有这个 API；候选框由输入法
   自己决定位置。
 - **输入法与游戏按键的冲突**：库只能拿到按键事件，判断不了「当前是不是在文本框里」。
-  要「进文本框才开输入法」，需要游戏侧（mod / agent）配合，本分支只提供可被调用的
-  `handleIMEEvent` 入口。
+  要「进文本框才开输入法」，需要游戏侧（mod / agent）配合，本分支没有提供开关。
 - **Wayland 原生窗口**：LWJGL2 只会走 X11（Wayland 下即 XWayland）；XWayland 的 XIM
   是否可用取决于发行版与输入法配置。
 - **1.13+**：LWJGL3 是另一套机制（GLFW/SDL），不在本分支内。
