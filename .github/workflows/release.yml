@@ -1,0 +1,42 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布的 tag（须已存在；留空则用当前 ref）
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 构建与校验
+        run: |
+          python3 tools/build.py --check
+          python3 tools/natives.py
+          python3 tools/repack.py
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: |
+            out/lwjgl-ime-fix-*.jar
+            out/lwjgl-platform-*-ime-fix-natives-linux.jar
+            out/repacked/*.jar
+            out/manifest.json
+          generate_release_notes: true
