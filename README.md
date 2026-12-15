@@ -32,7 +32,7 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
 修法：把 `state` 改为 `1`，1.9–1.12 也从「按下」分支进入 `keyTyped`。`keyCode` 保持 0，
 避免触发 `keyTyped` 里 `keyCode == 1`（关界面）等分支。
 
-### Linux：三处
+### Linux：四处
 
 1. **native 硬编码 `@im=none`**
 
@@ -59,6 +59,16 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
 
    另外，`translateEvent` 里一次查出多个字符时，第 2..n 个字符原本也是 `state = 0`，
    同样改成 `1`。
+
+4. **合成提交事件被当成按键重复**
+
+   XIM 提交时 Xlib 插入的合成 `KeyPress` 的 X keycode 为 0，映射出的 LWJGL `keycode`
+   是 `Keyboard.KEY_NONE`，且没有配对的释放。原逻辑把 `key_down_buffer[0]` 置 1：
+   第二次提交起会被标成 `repeat`，而 `Keyboard.next()` 在未开启 repeat events 时会
+   跳过 repeat 事件（不少 mod 界面和冒烟测试都没开），整串字符被丢掉；
+   `Keyboard.isKeyDown(0)` 也会一直为真。修法：按 X 事件 keycode 是否为 0 识别
+   合成事件，合成事件不参与 `repeat` 判定，也不写入 `key_down_buffer`；
+   真实物理键（包括映射不到 LWJGL keycode 的键）保持原有按键状态行为。
 
 ## 产物
 
@@ -124,8 +134,8 @@ release tag 去掉 `v`（如 `0.0.3`），不是 LWJGL 版本：`libraries` 在�
       "downloads": {
         "artifact": {
           "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209-0.0.3-ime-fix/lwjgl-2.9.4-nightly-20150209-0.0.3-ime-fix.jar",
-          "sha1": "8bf0216811faad73d5f75daa12533bbfdda940d3",
-          "size": 1045730
+          "sha1": "2ecea7aded6242d8f40c43c856da5c927f07583a",
+          "size": 1045755
         }
       }
     },
@@ -185,7 +195,7 @@ tools/repack.py                 # 产出全部版本线的完整 jar（out/repac
   （同时证明上游 ref 选对了、`tools/stubs` 里的 opengles 桩没有副作用）；
 - 把补丁后的 class 与上游重编译结果按方法比较：指令流发生变化的方法必须正好是
   `WindowsKeyboard.handleChar`、`LinuxKeyboard.translateEvent`、
-  `LinuxDisplay.processEvents`，失败时打印指令 diff。
+  `LinuxKeyboard.handleKeyEvent`、`LinuxDisplay.processEvents`，失败时打印指令 diff。
 
 `tools/natives.py` 接受版本线名（如 `2.9.1`），不带参数时处理全部；官方 natives jar 的
 sha1 在 `TARGETS` 里校验。补丁 jar 与 natives jar 的 `size` / `sha1` 写进
@@ -201,8 +211,9 @@ java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
     -Djava.library.path=/tmp/natives ImeProbe 10
 ```
 
-它把键盘事件逐条打出来。手动切到中文输入法后敲拼音再敲空格，应看到 `char` 为汉字的
-`state=true` 事件；拼音字母和那个空格不应出现在事件里。
+它把键盘事件逐条打出来。手动切到中文输入法后连续提交两段中文，应每次都能看到
+`char` 为汉字的 `state=true`、`repeat=false`、`key0Down=false` 事件；拼音字母和空格
+不应出现在事件里。
 
 ## 不解决
 

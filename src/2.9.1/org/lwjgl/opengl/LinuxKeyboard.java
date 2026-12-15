@@ -312,8 +312,12 @@ final class LinuxKeyboard {
 	private void handleKeyEvent(long event_ptr, long millis, int event_type, int event_keycode, int event_state) {
 		int keycode = getKeycode(event_ptr, event_state);
 		byte key_state = getKeyState(event_type);
-		boolean repeat = key_state == key_down_buffer[keycode];
-		key_down_buffer[keycode] = key_state;
+		// XIM 提交的合成事件 X keycode 为 0，没有配对释放；这类事件只代表字符，
+		// 不参与按键重复判定，也不写入按下状态，否则后续提交会被当成 repeat 丢掉。
+		boolean synthetic = event_keycode == 0;
+		boolean repeat = !synthetic && key_state == key_down_buffer[keycode];
+		if (!synthetic)
+			key_down_buffer[keycode] = key_state;
 		long nanos = millis*1000000;
 		if (event_type == LinuxEvent.KeyPress) {
 			if (has_deferred_event) {
