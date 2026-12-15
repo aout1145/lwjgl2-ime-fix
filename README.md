@@ -18,7 +18,9 @@ LWJGL 2.9.x 的输入法修复分支，让 Minecraft 老版本在 Windows / Linu
 
 - **输入法字符被丢弃**：`WindowsKeyboard.handleChar` 把 `WM_CHAR` 按 `state = 0` 入队，
   Minecraft 1.8–1.12 的 `keyTyped` 只处理按下事件。改为按 `state = 1` 入队，
-  `keyCode` 保持 0，避免误触发 `keyCode == 1` 等分支。
+  `keyCode` 保持 0，避免误触发 `keyCode == 1` 等分支；`WM_CHAR` 落在
+  `VK_PROCESSKEY` 的 keyup 之后时，不能挂到那条抬起事件上，先刷出抬起事件再单独按
+  按下事件入队。
 - **游玩中按键被输入法吃掉**：`WindowsDisplay` 按「抓取沿 + repeat 变化」判断
   游玩状态：抓取鼠标时若 repeat events 已经是打开的，视为进入游玩前的残留状态
   并忽略；只有抓取期间 repeat events 从关到开，才视为文字输入（供抓取中打开

@@ -156,11 +156,12 @@ final class WindowsKeyboard {
 	}
 
 	void handleChar(int event_char, long millis, boolean repeat) {
-		if (has_retained_event && retained_char != 0)
+		// 输入法提交的字符可能落在 VK_PROCESSKEY keyup 之后，不能挂到抬起事件上。
+		if (has_retained_event && (retained_char != 0 || !isKeyPressed(retained_state)))
 			flushRetained();
 		if (!has_retained_event) {
-			// 输入法提交的字符只以 WM_CHAR 到达，没有配对的按键事件。按「按下」入队：
-			// Minecraft 1.8 及更早只认 getEventKeyState()，1.9–1.12 同样放行按下事件。
+			// 按「按下」入队：Minecraft 1.8 及更早只认 getEventKeyState()，
+			// 1.9–1.12 同样放行按下事件。
 			putEvent(0, (byte)1, event_char, millis, repeat);
 		} else
 			retained_char = event_char;
