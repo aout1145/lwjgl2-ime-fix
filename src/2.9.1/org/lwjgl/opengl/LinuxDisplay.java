@@ -55,6 +55,7 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.LWJGLUtil;
 import org.lwjgl.MemoryUtil;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.XRandR.Screen;
 import org.lwjgl.opengles.EGL;
 
@@ -854,7 +855,14 @@ final class LinuxDisplay implements DisplayImplementation {
 			// XIM 的协议消息来自输入法自己的窗口，必须先经过 XFilterEvent，否则输入法
 			// 收不到事件、无法开始合成。提交的字符串由 Xlib 以 keycode = 0 的合成
 			// KeyPress 放回队列，交给下面的正常按键分支处理。
-			if (event_buffer.filterEvent(event_window))
+			// 鼠标被抓说明在游玩中，按键是快捷键不是文字：不交给输入法，否则中文模式下
+			// WASD / E 等会被输入法吃掉。输入法协议消息仍要经过 XFilterEvent。
+			// 例外：游玩中自己开文字输入的 mod 会把 repeat events 打开，仍交给输入法。
+			boolean playing = grab
+					&& (event_buffer.getType() == LinuxEvent.KeyPress
+					|| event_buffer.getType() == LinuxEvent.KeyRelease)
+					&& !Keyboard.areRepeatEventsEnabled();
+			if (!playing && event_buffer.filterEvent(event_window))
 				continue;
 			if (event_window != getWindow() ||
 					(mouse != null && mouse.filterEvent(grab, shouldWarpPointer(), event_buffer)) ||

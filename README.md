@@ -32,7 +32,7 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
 修法：把 `state` 改为 `1`，1.9–1.12 也从「按下」分支进入 `keyTyped`。`keyCode` 保持 0，
 避免触发 `keyTyped` 里 `keyCode == 1`（关界面）等分支。
 
-### Linux：四处
+### Linux：五处
 
 1. **native 硬编码 `@im=none`**
 
@@ -69,6 +69,17 @@ Minecraft 1.8 及更早的 `GuiScreen.handleKeyboardInput()` 是
    `Keyboard.isKeyDown(0)` 也会一直为真。修法：按 X 事件 keycode 是否为 0 识别
    合成事件，合成事件不参与 `repeat` 判定，也不写入 `key_down_buffer`；
    真实物理键（包括映射不到 LWJGL keycode 的键）保持原有按键状态行为。
+
+5. **游玩中按键被输入法吃掉**
+
+   补丁打开 XIM 之后输入法一直生效，中文模式下 WASD、空格、E 等会先被输入法拿去合成，
+   游戏收不到按键。`LinuxDisplay.processEvents` 里鼠标被抓（`grab`，即
+   `Mouse.isGrabbed()`）说明在游玩中：此时 key press/release 不经过 `XFilterEvent`，
+   直接按普通按键处理；界面里鼠标释放，恢复 XIM。非按键事件（XIM 协议消息）仍始终
+   经过 `XFilterEvent`，与 SDL 在 X11 上的做法一致。
+
+   例外：游玩中自己做文字输入、且按原版习惯开关 `Keyboard.enableRepeatEvents` 的
+   mod，repeat events 开着时仍交给输入法；不调它的 mod 在游玩中拿不到中文输入。
 
 ## 产物
 
@@ -118,29 +129,31 @@ release tag 去掉 `v`（如 `0.0.3`），不是 LWJGL 版本：`libraries` 在�
 
 ### 2. `dmcl-patches` 条目
 
-以 1.8.9 / 1.12.2 用的 `2.9.4-nightly-20150209` 为例（`rules` 必须与目标条目一致）：
+下面只是结构示意：尖括号 `<...>` 是占位符，不能直接复制使用。以 1.8.9 / 1.12.2 的
+`2.9.4-nightly-20150209` 为例，`版本串` 是 `<上游版本>-<本项目版本>-ime-fix`，
+`rules` 必须与目标条目原样一致，`path` / `sha1` / `size` 按本节末尾的规则填：
 
 ```json
 {
   "name": "lwjgl2-ime-fix",
-  "version": "0.0.3",
+  "version": "<本项目版本，如 0.0.3>",
   "libraries": [
     {
-      "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209-0.0.3-ime-fix",
+      "name": "org.lwjgl.lwjgl:lwjgl:<版本串>",
       "rules": [
         { "action": "allow" },
         { "action": "disallow", "os": { "name": "osx" } }
       ],
       "downloads": {
         "artifact": {
-          "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209-0.0.3-ime-fix/lwjgl-2.9.4-nightly-20150209-0.0.3-ime-fix.jar",
-          "sha1": "2ecea7aded6242d8f40c43c856da5c927f07583a",
-          "size": 1045755
+          "path": "org/lwjgl/lwjgl/lwjgl/<版本串>/lwjgl-<版本串>.jar",
+          "sha1": "<启动器生成文件的 sha1>",
+          "size": "<字节数>"
         }
       }
     },
     {
-      "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209-0.0.3-ime-fix",
+      "name": "org.lwjgl.lwjgl:lwjgl-platform:<版本串>",
       "rules": [
         { "action": "allow" },
         { "action": "disallow", "os": { "name": "osx" } }
@@ -153,9 +166,9 @@ release tag 去掉 `v`（如 `0.0.3`），不是 LWJGL 版本：`libraries` 在�
       "downloads": {
         "classifiers": {
           "natives-linux": {
-            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209-0.0.3-ime-fix/lwjgl-platform-2.9.4-nightly-20150209-0.0.3-ime-fix-natives-linux.jar",
-            "sha1": "902f39c9bbd723d600c0dbb38ebd3975d1bb305f",
-            "size": 578662
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-linux.jar",
+            "sha1": "<启动器生成文件的 sha1>",
+            "size": "<字节数>"
           }
         }
       }
@@ -215,19 +228,27 @@ java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
 `char` 为汉字的 `state=true`、`repeat=false`、`key0Down=false` 事件；拼音字母和空格
 不应出现在事件里。
 
+再加 `grab` 参数（`ImeProbe 10 grab`）会在存活期间抓取鼠标、隐藏光标，用来验证游玩中的
+门槛：切到中文输入法后直接敲字母，应看到普通按键事件（英文字符），而不是输入法提交。
+
 ## 不解决
 
 - **候选框位置**：需要游戏把光标坐标告诉输入法，LWJGL2 没有这个 API；候选框由输入法
   自己决定位置。
-- **输入法与游戏按键的冲突**：库只能拿到按键事件，判断不了「当前是不是在文本框里」。
-  要「进文本框才开输入法」，需要游戏侧（mod / agent）配合，本分支没有提供开关。
+- **界面与 Windows / macOS 的按键冲突**：只在 Linux 游玩中（鼠标被抓）关闭输入法；
+  非文本框界面（背包、设置等）里鼠标已释放，快捷键仍可能被中文输入法吃掉——库只能
+  区分游玩与界面，看不到「焦点在不在文本框」。Windows / macOS 的同类处理见「待做」。
 - **Wayland 原生窗口**：LWJGL2 只会走 X11（Wayland 下即 XWayland）；XWayland 的 XIM
   是否可用取决于发行版与输入法配置。
 - **1.13+**：LWJGL3 是另一套机制（GLFW/SDL），不在本分支内。
 
 ## 待做
 
+- **Windows 的按键冲突门槛**：Windows 上输入法常开，关掉窗口 IME 要调
+  `ImmAssociateContext`，LWJGL2 没有暴露，需要自研 native（x86/x64）或 JNA，或由游戏侧
+  处理；判定信号可沿用鼠标抓取 + repeat events。
 - **macOS**：1.8 起的 `2.9.2-nightly-20140822`、1.7.5–1.8.1 的 `2.9.1` osx jar 走 Cocoa，
-  `insertText:` 是另一条 native 回调，需要单独的类改动与实机验证。
+  `insertText:` 是另一条 native 回调，需要单独的类改动与实机验证；按键冲突门槛随这条
+  线一起做（Cocoa 侧同样按游玩/文本框状态开关输入法）。
 - **1.7.4 及更早**：1.7.3 / 1.7.4 用 `2.9.1-nightly-20131120`，1.7.2 及以前用 `2.9.0`，
   两条版本线各需要自己的类改动与 natives 补丁。
