@@ -21,7 +21,7 @@
 ```bash
 tools/build.py --check     # 校验上游源码与补丁差异、产出补丁 jar
 tools/repack.py [版本线...]   # 产出补丁后的完整 jar
-tools/natives.py [版本线...]   # 产出 Linux natives jar
+tools/natives.py [版本线...]   # 产出 Linux / Windows natives jar 与辅助 DLL
 ```
 
 具体参数与冒烟测试见 README。联网只在拉取上游源码 / 官方 jar 时需要。
@@ -31,7 +31,8 @@ tools/natives.py [版本线...]   # 产出 Linux natives jar
 - **最小改动**：只改必须改的行，保持上游的缩进、命名与排版。
 - 注释说明「为什么」，不复述代码；设计理由写进 README，不在源码里铺陈。
 - 编译目标固定 `--release 8`。
-- 不引入新依赖：工具只用 Python 标准库 + JDK。
+- 不引入新依赖：工具只用 Python 标准库 + JDK；Windows 辅助 DLL 例外，用 mingw-w64
+  从 `native/windows/` 源码编译到 `out/`，不提交编译产物。
 - 新增的类与方法越少越好，优先复用上游已有的私有方法。
 - 覆盖 LWJGL 的类必须写进官方 jar 的副本，不要另加一个 jar 挂到 classpath。
 - 产物里的坐标与版本串沿用上游，不自行加后缀。

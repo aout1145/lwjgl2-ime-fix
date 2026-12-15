@@ -20,7 +20,7 @@ import sys
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from build import OUT, TARGETS, official_jar, sha1
+from build import OUT, TARGETS, official_jar, sha1, update_manifest
 
 DEST = OUT / "repacked"
 
@@ -71,6 +71,16 @@ def build(target: str) -> pathlib.Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(overwrite(official, patch))
     print(f"{output.name}: {output.stat().st_size} 字节, sha1 {sha1(output)}")
+    update_manifest(
+        "generated",
+        (target,),
+        "lwjgl",
+        {
+            "artifact": output.name,
+            "size": output.stat().st_size,
+            "sha1": sha1(output),
+        },
+    )
     return output
 
 

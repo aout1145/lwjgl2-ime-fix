@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """把输入法补丁编译成「类覆盖 jar」，并验证上游源码与产物。
 
-产物只有几十 KB：只含我们改写的三个类，安装时覆盖进官方 lwjgl.jar 的副本
+产物只有几十 KB：只含我们改写的四个类，安装时覆盖进官方 lwjgl.jar 的副本
 （步骤见 README）。
 
 用法：
@@ -42,6 +42,10 @@ TARGETS = {
             "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209-natives-linux.jar",
             "sha1": "931074f46c795d2f7b30ed6395df5715cfd7675b",
         },
+        "natives_windows": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209-natives-windows.jar",
+            "sha1": "b84d5102b9dbfabfeb5e43c7e2828d98a7fc80e0",
+        },
     },
     "2.9.1": {
         "ref": "lwjgl2.9.1",
@@ -53,10 +57,14 @@ TARGETS = {
             "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1/lwjgl-platform-2.9.1-natives-linux.jar",
             "sha1": "aa9aae879af8eb378e22cfc64db56ec2ca9a44d1",
         },
+        "natives_windows": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1/lwjgl-platform-2.9.1-natives-windows.jar",
+            "sha1": "4c517eca808522457dd95ee8fc1fbcdbb602efbe",
+        },
     },
 }
 
-CLASSES = ["WindowsKeyboard", "LinuxKeyboard", "LinuxDisplay"]
+CLASSES = ["WindowsKeyboard", "WindowsDisplay", "LinuxKeyboard", "LinuxDisplay"]
 
 
 def sha1(path: pathlib.Path) -> str:
@@ -106,6 +114,12 @@ def official_natives_linux(target: str, extra: str | None = None) -> pathlib.Pat
     path = CACHE / f"lwjgl-platform-{target}-natives-linux.jar"
     url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['natives_linux']['path']}"
     return fetch_cached(path, extra, url, TARGETS[target]["natives_linux"]["sha1"])
+
+
+def official_natives_windows(target: str, extra: str | None = None) -> pathlib.Path:
+    path = CACHE / f"lwjgl-platform-{target}-natives-windows.jar"
+    url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['natives_windows']['path']}"
+    return fetch_cached(path, extra, url, TARGETS[target]["natives_windows"]["sha1"])
 
 
 def fetch_source(target: str, name: str) -> pathlib.Path:
@@ -231,10 +245,11 @@ def changed_methods(
     """补丁改变了上游 class 的哪些方法；新增和删除的方法也算。"""
     old = method_bodies(upstream_class)
     new = method_bodies(patched_class)
-    return {
+    changed = old.keys() ^ new.keys()
+    return changed | {
         name
-        for name in old.keys() | new.keys()
-        if normalize(old.get(name, "")) != normalize(new.get(name, ""))
+        for name in old.keys() & new.keys()
+        if normalize(old[name]) != normalize(new[name])
     }
 
 
@@ -243,6 +258,7 @@ def check_patch(upstream: pathlib.Path, patched: pathlib.Path) -> None:
     relative = pathlib.Path("org/lwjgl/opengl")
     expected = {
         "WindowsKeyboard": {"handleChar"},
+        "WindowsDisplay": {"update", "destroyWindow", "updateIme", "nSetImeEnabled"},
         "LinuxKeyboard": {"translateEvent", "handleKeyEvent"},
         "LinuxDisplay": {"processEvents"},
     }
@@ -343,28 +359,39 @@ def build(target: str, jar_override: str | None, check: bool) -> dict:
             info.external_attr = 0o644 << 16
             archive.writestr(info, path.read_bytes())
 
-    return {
-        "target": target,
+    entry = {
         "artifact": output.name,
         "size": output.stat().st_size,
         "sha1": sha1(output),
         "classes": [path.name for path in members],
     }
+    update_manifest("downloads", ("class_patches",), target, entry)
+    return {"target": target, **entry}
 
 
-def update_manifest(entries: list[dict]) -> None:
-    """合并写回 out/manifest.json：同一 artifact 覆盖，其余条目保留。"""
+def update_manifest(
+    section: str, groups: tuple[str, ...], key: str, value: dict
+) -> None:
+    """写回 out/manifest.json：只更新 section.groups.key，其余条目保留。"""
     path = OUT / "manifest.json"
-    merged = {}
+    data = None
     if path.exists():
-        for entry in json.loads(path.read_text()):
-            merged[entry["artifact"]] = entry
-    for entry in entries:
-        merged[entry["artifact"]] = entry
-    text = json.dumps(
-        [merged[name] for name in sorted(merged)], ensure_ascii=False, indent=2
-    )
-    path.write_text(text + "\n")
+        try:
+            data = json.loads(path.read_text())
+        except json.JSONDecodeError:
+            data = None
+    if not isinstance(data, dict) or data.get("schema") != 1:
+        data = {
+            "schema": 1,
+            "downloads": {"class_patches": {}, "windows_helpers": {}},
+            "generated": {},
+        }
+    node = data.setdefault(section, {})
+    for group in groups:
+        node = node.setdefault(group, {})
+    node[key] = value
+    OUT.mkdir(exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def main(argv: list[str]) -> int:
@@ -385,7 +412,6 @@ def main(argv: list[str]) -> int:
         report.append(build(target, jar_override, check))
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    update_manifest(report)
     return 0
 
 

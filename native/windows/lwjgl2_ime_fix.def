@@ -1,0 +1,3 @@
+LIBRARY lwjgl2_ime_fix
+EXPORTS
+	Java_org_lwjgl_opengl_WindowsDisplay_nSetImeEnabled=Java_org_lwjgl_opengl_WindowsDisplay_nSetImeEnabled@20
