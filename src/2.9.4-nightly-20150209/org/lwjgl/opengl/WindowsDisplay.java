@@ -185,6 +185,9 @@ final class WindowsDisplay implements DisplayImplementation {
 	private WindowsKeyboard keyboard;
 	private WindowsMouse mouse;
 	private boolean ime_disabled;
+	private boolean ime_grabbed;
+	private boolean ime_repeat_enabled;
+	private boolean ime_text_input;
 	private static boolean ime_helper_loaded;
 	private static boolean ime_helper_failed;
 
@@ -319,6 +322,9 @@ final class WindowsDisplay implements DisplayImplementation {
 			nSetImeEnabled(getHwnd(), true);
 			ime_disabled = false;
 		}
+		ime_grabbed = false;
+		ime_repeat_enabled = false;
+		ime_text_input = true;
 		nReleaseDC(hwnd, hdc);
 		nDestroyWindow(hwnd);
 		freeLargeIcon();
@@ -559,9 +565,26 @@ final class WindowsDisplay implements DisplayImplementation {
 	}
 
 	private void updateIme() {
+		boolean grabbed = mouse != null && mouse.isGrabbed();
+		boolean repeat = Keyboard.areRepeatEventsEnabled();
+		if (grabbed) {
+			if (!ime_grabbed) {
+				// 刚抓取鼠标时 repeat 可能是进游玩前残留的状态，先按游玩处理。
+				ime_text_input = false;
+			} else if (!repeat) {
+				ime_text_input = false;
+			} else if (!ime_repeat_enabled) {
+				// 抓取期间从关到开，才是 mod 主动打开的文字输入。
+				ime_text_input = true;
+			}
+		} else {
+			ime_text_input = true;
+		}
+		ime_grabbed = grabbed;
+		ime_repeat_enabled = repeat;
 		if (ime_helper_failed)
 			return;
-		boolean disable = mouse != null && mouse.isGrabbed() && !Keyboard.areRepeatEventsEnabled();
+		boolean disable = grabbed && !ime_text_input;
 		if (disable == ime_disabled)
 			return;
 		try {
@@ -658,6 +681,7 @@ final class WindowsDisplay implements DisplayImplementation {
 	public void grabMouse(boolean grab) {
 		mouse.grab(grab);
 		updateCursor();
+		updateIme();
 	}
 
 	public int getNativeCursorCapabilities() {

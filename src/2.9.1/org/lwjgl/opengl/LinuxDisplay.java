@@ -144,6 +144,10 @@ final class LinuxDisplay implements DisplayImplementation {
 	private long blank_cursor;
 	private boolean mouseInside = true;
 	private boolean resizable;
+	private boolean ime_grabbed;
+	private boolean ime_repeat_enabled;
+	private boolean ime_text_input;
+	private boolean ime_disabled;
 	private boolean resized;
 	
 	private int window_x;
@@ -582,6 +586,12 @@ final class LinuxDisplay implements DisplayImplementation {
 			nDestroyCursor(getDisplay(), blank_cursor);
 			blank_cursor = None;
 			ungrabKeyboard();
+			if (keyboard != null && ime_disabled)
+				keyboard.setICFocus(true);
+			ime_grabbed = false;
+			ime_repeat_enabled = false;
+			ime_text_input = true;
+			ime_disabled = false;
 			nDestroyWindow(getDisplay(), getWindow());
 			decDisplay();
 
@@ -847,7 +857,33 @@ final class LinuxDisplay implements DisplayImplementation {
 		}
 	}
 
+	private void updateIme() {
+		boolean repeat = Keyboard.areRepeatEventsEnabled();
+		if (grab) {
+			if (!ime_grabbed) {
+				// 刚抓取鼠标时 repeat 可能是进游玩前残留的状态，先按游玩处理。
+				ime_text_input = false;
+			} else if (!repeat) {
+				ime_text_input = false;
+			} else if (!ime_repeat_enabled) {
+				// 抓取期间从关到开，才是 mod 主动打开的文字输入。
+				ime_text_input = true;
+			}
+		} else {
+			ime_text_input = true;
+		}
+		ime_grabbed = grab;
+		ime_repeat_enabled = repeat;
+
+		boolean disable = grab && !ime_text_input;
+		if (keyboard == null || disable == ime_disabled)
+			return;
+		keyboard.setICFocus(!disable);
+		ime_disabled = disable;
+	}
+
 	private void processEvents() {
+		updateIme();
 		while (LinuxEvent.getPending(getDisplay()) > 0) {
 			event_buffer.nextEvent(getDisplay());
 			long event_window = event_buffer.getWindow();
@@ -861,7 +897,7 @@ final class LinuxDisplay implements DisplayImplementation {
 			boolean playing = grab
 					&& (event_buffer.getType() == LinuxEvent.KeyPress
 					|| event_buffer.getType() == LinuxEvent.KeyRelease)
-					&& !Keyboard.areRepeatEventsEnabled();
+					&& !ime_text_input;
 			if (!playing && event_buffer.filterEvent(event_window))
 				continue;
 			if (event_window != getWindow() ||
@@ -1157,6 +1193,7 @@ final class LinuxDisplay implements DisplayImplementation {
 				grab = new_grab;
 				updateInputGrab();
 				mouse.changeGrabbed(grab, shouldWarpPointer());
+				updateIme();
 			}
 		} finally {
 			unlockAWT();

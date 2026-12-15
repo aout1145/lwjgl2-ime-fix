@@ -19,8 +19,10 @@ LWJGL 2.9.x 的输入法修复分支，让 Minecraft 老版本在 Windows / Linu
 - **输入法字符被丢弃**：`WindowsKeyboard.handleChar` 把 `WM_CHAR` 按 `state = 0` 入队，
   Minecraft 1.8–1.12 的 `keyTyped` 只处理按下事件。改为按 `state = 1` 入队，
   `keyCode` 保持 0，避免误触发 `keyCode == 1` 等分支。
-- **游玩中按键被输入法吃掉**：`WindowsDisplay.update()` 在 `nUpdate()` 之前，按
-  `鼠标被抓 && !repeat events` 切换窗口 IME：
+- **游玩中按键被输入法吃掉**：`WindowsDisplay` 按「抓取沿 + repeat 变化」判断
+  游玩状态：抓取鼠标时若 repeat events 已经是打开的，视为进入游玩前的残留状态
+  并忽略；只有抓取期间 repeat events 从关到开，才视为文字输入（供抓取中打开
+  文本框的 mod 使用）。非文字输入时在 `nUpdate()` 之前切换窗口 IME：
   - 关闭：`ImmAssociateContext(hwnd, NULL)`
   - 恢复：`ImmAssociateContextEx(hwnd, NULL, IACE_DEFAULT)`
   - 销毁窗口前恢复 IME；加载或调用失败只记日志，退回 IME 常开。
@@ -41,12 +43,16 @@ LWJGL 2.9.x 的输入法修复分支，让 Minecraft 老版本在 Windows / Linu
 4. XIM 合成的 `KeyPress`（X keycode 为 0）不参与 repeat 判定，也不写入
    `key_down_buffer`，避免第二次提交被 `Keyboard.next()` 当 repeat 跳过、`isKeyDown(0)`
    恒为真。
-5. 游玩中（鼠标被抓）按键不经过 `XFilterEvent`，直接按普通按键处理；XIM 协议消息仍
-   始终过滤，界面里释放鼠标后恢复 XIM。
+5. 游玩中（鼠标被抓且不在文字输入）按键不经过 `XFilterEvent`，直接按普通按键处理；
+   XIM 协议消息仍始终过滤。抓取/释放鼠标以及 repeat events 变化时，同时通过
+   natives-linux jar 里的辅助库 `liblwjgl2_ime_fix.so` / `liblwjgl2_ime_fix64.so`
+   调用 `XUnsetICFocus` / `XSetICFocus` 切换 XIC 焦点，使输入法层也不消费游玩按键；
+   辅助库加载或调用失败时退回只跳过 `XFilterEvent`。
 
-Windows 与 Linux 的门槛都豁免 repeat events：游玩中打开
-`Keyboard.enableRepeatEvents(true)` 的 mod 仍可使用输入法；不打开它的 mod 在游玩中
-拿不到中文输入。
+Windows 与 Linux 都用「抓取沿 + repeat 变化」判断文字输入：抓取鼠标时已经打开的
+repeat events 视为残留并忽略，抓取期间从关到开才算 mod 主动打开文字输入；此时保留
+输入法中文输入，否则关闭 IME / XIC 焦点。抓取中不打开
+`Keyboard.enableRepeatEvents(true)` 的 mod 拿不到中文输入。
 
 ## 产物
 
@@ -54,17 +60,21 @@ Windows 与 Linux 的门槛都豁免 repeat events：游玩中打开
 
 | 文件 | 内容 |
 |---|---|
-| `out/lwjgl-ime-fix-<版本>.jar` | Java 类补丁（~46 KB）：只有 4 个 `.class` 及其内部类，没有 DLL |
+| `out/lwjgl-ime-fix-<版本>.jar` | Java 类补丁（~46 KB）：只有 4 个 `.class` 及其内部类，没有 native 辅助库 |
 | `out/lwjgl2_ime_fix.dll` | x86 Windows 辅助 DLL |
 | `out/lwjgl2_ime_fix64.dll` | x64 Windows 辅助 DLL |
+| `out/liblwjgl2_ime_fix.so` | x86 Linux 辅助共享库 |
+| `out/liblwjgl2_ime_fix64.so` | x64 Linux 辅助共享库 |
 
-DLL 由 `native/windows/lwjgl2_ime_fix.c` 用 mingw-w64 编译得到，`tools/natives.py`
+DLL 由 `native/windows/lwjgl2_ime_fix.c` 用 mingw-w64 编译得到，共享库由
+`native/linux/lwjgl2_ime_fix.c` 用 gcc `-m32` / `-m64` 编译得到，`tools/natives.py`
 输出到 `out/`，不提交进仓库。
 
 Release 另附完整替换文件（大小接近官方原件），供直接测试/参考：
 
 - `out/lwjgl-platform-<版本>-ime-fix-natives-linux.jar`：官方 natives-linux jar，
-  改过其中的 `liblwjgl*.so`（`@im=none` 清零）。
+  改过其中的 `liblwjgl*.so`（`@im=none` 清零），并追加 `liblwjgl2_ime_fix.so` /
+  `liblwjgl2_ime_fix64.so`。
 - `out/lwjgl-platform-<版本>-ime-fix-natives-windows.jar`：官方 natives-windows jar，
   追加了上面两个 DLL。
 - `out/repacked/lwjgl-<版本>-ime-fix.jar`：官方 `lwjgl.jar`，覆盖了类补丁。
@@ -73,6 +83,7 @@ Release 另附完整替换文件（大小接近官方原件），供直接测试
 
 - `downloads`：需要下载的补丁组件
   - `downloads.class_patches[版本线]`：`artifact` / `size` / `sha1` / `classes`
+  - `downloads.linux_helpers["x86" | "x64"]`：`artifact` / `size` / `sha1`
   - `downloads.windows_helpers["x86" | "x64"]`：`artifact` / `size` / `sha1`
 - `generated`：完整替换文件的参考信息，`generated[版本线]` 下分 `lwjgl`、
   `natives-linux`、`natives-windows`，各含 `artifact` / `size` / `sha1`
@@ -86,7 +97,8 @@ Release 另附完整替换文件（大小接近官方原件），供直接测试
   复制官方 `lwjgl.jar`，用类补丁 jar 覆盖同名条目。
 - `<libraries>/org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-linux.jar`：
   复制官方 natives-linux jar，把 `liblwjgl.so` / `liblwjgl64.so` 里的
-  `"@im=none\0"` 抹成 9 个 0。
+  `"@im=none\0"` 抹成 9 个 0，再追加 `liblwjgl2_ime_fix.so` /
+  `liblwjgl2_ime_fix64.so`（来自 Release 的上述文件，或 `tools/natives.py` 的构建输出）。
 - `<libraries>/org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-windows.jar`：
   复制官方 natives-windows jar，追加 `lwjgl2_ime_fix.dll` / `lwjgl2_ime_fix64.dll`
   （DLL 来自 Release 的上述文件，或 `tools/natives.py` 的构建输出）。
@@ -172,8 +184,9 @@ Release 另附完整替换文件（大小接近官方原件），供直接测试
 
 ## 构建与测试
 
-需要 JDK（`javac --release 8` 可用）、Python 3，以及编译 Windows 辅助 DLL 用的
-mingw-w64（`i686-w64-mingw32-gcc` / `x86_64-w64-mingw32-gcc`）。
+需要 JDK（`javac --release 8` 可用）、Python 3、gcc（编译 Linux 辅助共享库），以及
+编译 Windows 辅助 DLL 用的 mingw-w64（`i686-w64-mingw32-gcc` /
+`x86_64-w64-mingw32-gcc`）。
 
 ```bash
 tools/build.py --check          # 校验上游源码与补丁差异，产出补丁 jar
@@ -185,15 +198,21 @@ tools/repack.py                 # 产出全部版本线的完整 jar（out/repac
 `--check` 先用未改动的上游源码重编译，要求指令流与官方 class 一致；再比较补丁后的
 class，只允许以下方法变化：`WindowsKeyboard.handleChar`、`WindowsDisplay.update`、
 `WindowsDisplay.destroyWindow`、`WindowsDisplay.updateIme`、
-`WindowsDisplay.nSetImeEnabled`、`LinuxKeyboard.translateEvent`、
-`LinuxKeyboard.handleKeyEvent`、`LinuxDisplay.processEvents`。失败时打印指令 diff。
+`WindowsDisplay.nSetImeEnabled`、`WindowsDisplay.grabMouse`、
+`LinuxKeyboard.translateEvent`、`LinuxKeyboard.handleKeyEvent`、
+`LinuxKeyboard.setICFocus`、`LinuxKeyboard.nSetICFocus`、`LinuxDisplay.destroyWindow`、
+`LinuxDisplay.processEvents`、`LinuxDisplay.grabMouse`、`LinuxDisplay.updateIme`。
+失败时打印指令 diff。
 
 `tools/natives.py` 接受版本线名（如 `2.9.1`），不带参数时处理全部；加 `--linux-only`
-则跳过需要 mingw-w64 的 Windows 部分。校验官方 natives jar 的 sha1。Linux jar 抹掉 `@im=none`；Windows 先用 mingw-w64 把
-`native/windows/lwjgl2_ime_fix.c` 编译成 `out/lwjgl2_ime_fix.dll` /
-`out/lwjgl2_ime_fix64.dll`，再把两个 DLL 追加进 natives jar。`native/windows/` 只放
-源码和 `.def`，不提交编译产物。补丁 jar、DLL、natives jar 与完整 lwjgl jar 的
-`size` / `sha1` 写进 `out/manifest.json`。
+则跳过需要 mingw-w64 的 Windows 部分（Linux 辅助共享库仍需 gcc）。校验官方
+natives jar 的 sha1。Linux 先用 gcc `-m32` / `-m64` 把
+`native/linux/lwjgl2_ime_fix.c` 编译成 `out/liblwjgl2_ime_fix.so` /
+`out/liblwjgl2_ime_fix64.so`，再抹掉 `@im=none` 并把两个共享库追加进 natives jar；
+Windows 先用 mingw-w64 把 `native/windows/lwjgl2_ime_fix.c` 编译成
+`out/lwjgl2_ime_fix.dll` / `out/lwjgl2_ime_fix64.dll`，再追加进 natives jar。
+`native/` 只放源码和 `.def`，不提交编译产物。补丁 jar、辅助库、natives jar 与
+完整 lwjgl jar 的 `size` / `sha1` 写进 `out/manifest.json`。
 
 `cache/` 放上游源码与官方 jar；缺失时自动从 GitHub / BMCLAPI 拉取，之后可离线构建。
 
@@ -201,6 +220,7 @@ class，只允许以下方法变化：`WindowsKeyboard.handleChar`、`WindowsDis
 
 ```bash
 javac -cp cache/lwjgl-2.9.4-nightly-20150209.jar -d /tmp/probe tools/probe/ImeProbe.java
+unzip -q out/lwjgl-platform-2.9.4-nightly-20150209-ime-fix-natives-linux.jar -d /tmp/natives
 java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
     -Djava.library.path=/tmp/natives ImeProbe 10
 ```
@@ -211,8 +231,8 @@ Windows 上把 `out/lwjgl-platform-<版本>-ime-fix-natives-windows.jar` 解压�
 探针逐条打印键盘事件。切到中文输入法连续提交两段中文，应看到汉字事件
 `state=true`、`repeat=false`、`key0Down=false`，且不出现拼音字母和空格。加 `grab`
 参数（`ImeProbe 10 grab`）会抓取鼠标并隐藏光标：中文输入法下直接敲字母应得到普通
-按键事件，而不是输入法提交。Windows 上这一步要求 natives 目录里有辅助 DLL，缺失会
-退回 IME 常开。
+按键事件，而不是输入法提交。Linux 上这一步要求 natives 目录里有辅助共享库，缺失会
+退回只跳过 `XFilterEvent`；Windows 上要求有辅助 DLL，缺失会退回 IME 常开。
 
 ## 不解决
 

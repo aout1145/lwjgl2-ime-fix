@@ -35,6 +35,7 @@ package org.lwjgl.opengl;
  * @author elias_naur
  */
 
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
@@ -42,6 +43,7 @@ import java.nio.charset.CharsetDecoder;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.LWJGLUtil;
+import org.lwjgl.Sys;
 import org.lwjgl.input.Keyboard;
 
 final class LinuxKeyboard {
@@ -56,6 +58,9 @@ final class LinuxKeyboard {
 
 	private final long xim;
 	private final long xic;
+
+	private static boolean ime_helper_loaded;
+	private static boolean ime_helper_failed;
 
 	private final int numlock_mask;
 	private final int modeswitch_mask;
@@ -164,6 +169,39 @@ final class LinuxKeyboard {
 	}
 	private static native void destroyIC(long xic);
 	private static native void closeIM(long xim);
+
+	void setICFocus(boolean focused) {
+		if (xic == 0 || ime_helper_failed)
+			return;
+		try {
+			if (!ime_helper_loaded) {
+				String name = Sys.is64Bit() ? "lwjgl2_ime_fix64" : "lwjgl2_ime_fix";
+				String library_path = System.getProperty("org.lwjgl.librarypath");
+				boolean loaded = false;
+				if (library_path != null) {
+					for (String dir : library_path.split(File.pathSeparator)) {
+						File candidate = new File(dir, System.mapLibraryName(name));
+						if (candidate.isFile()) {
+							System.load(candidate.getAbsolutePath());
+							loaded = true;
+							break;
+						}
+					}
+				}
+				if (!loaded)
+					System.loadLibrary(name);
+				ime_helper_loaded = true;
+			}
+			nSetICFocus(xic, focused);
+		} catch (UnsatisfiedLinkError e) {
+			ime_helper_failed = true;
+			LWJGLUtil.log("Failed to load IME helper: " + e.getMessage());
+		} catch (SecurityException e) {
+			ime_helper_failed = true;
+			LWJGLUtil.log("Failed to load IME helper: " + e.getMessage());
+		}
+	}
+	private static native void nSetICFocus(long xic, boolean focused);
 
 	public void read(ByteBuffer buffer) {
 		flushDeferredEvent();

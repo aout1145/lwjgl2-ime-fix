@@ -42,6 +42,7 @@ jobs:
             out/lwjgl-ime-fix-*.jar
             out/lwjgl-platform-*-ime-fix-natives-*.jar
             out/lwjgl2_ime_fix*.dll
+            out/liblwjgl2_ime_fix*.so
             out/repacked/*.jar
             out/manifest.json
           generate_release_notes: true

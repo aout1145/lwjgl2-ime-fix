@@ -258,9 +258,9 @@ def check_patch(upstream: pathlib.Path, patched: pathlib.Path) -> None:
     relative = pathlib.Path("org/lwjgl/opengl")
     expected = {
         "WindowsKeyboard": {"handleChar"},
-        "WindowsDisplay": {"update", "destroyWindow", "updateIme", "nSetImeEnabled"},
-        "LinuxKeyboard": {"translateEvent", "handleKeyEvent"},
-        "LinuxDisplay": {"processEvents"},
+        "WindowsDisplay": {"update", "destroyWindow", "updateIme", "nSetImeEnabled", "grabMouse"},
+        "LinuxKeyboard": {"translateEvent", "handleKeyEvent", "setICFocus", "nSetICFocus"},
+        "LinuxDisplay": {"destroyWindow", "processEvents", "grabMouse", "updateIme"},
     }
     for name, want in expected.items():
         upstream_class = upstream / relative / f"{name}.class"
