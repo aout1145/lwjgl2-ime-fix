@@ -235,9 +235,9 @@ java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
 
 - **候选框位置**：需要游戏把光标坐标告诉输入法，LWJGL2 没有这个 API；候选框由输入法
   自己决定位置。
-- **界面与 Windows / macOS 的按键冲突**：只在 Linux 游玩中（鼠标被抓）关闭输入法；
-  非文本框界面（背包、设置等）里鼠标已释放，快捷键仍可能被中文输入法吃掉——库只能
-  区分游玩与界面，看不到「焦点在不在文本框」。Windows / macOS 的同类处理见「待做」。
+- **界面内的按键冲突**：只在 Linux 游玩中（鼠标被抓）关闭输入法；非文本框界面（背包、
+  设置等）里鼠标已释放，快捷键仍可能被中文输入法吃掉——库只能区分游玩与界面，看不到
+  「焦点在不在文本框」。
 - **Wayland 原生窗口**：LWJGL2 只会走 X11（Wayland 下即 XWayland）；XWayland 的 XIM
   是否可用取决于发行版与输入法配置。
 - **1.13+**：LWJGL3 是另一套机制（GLFW/SDL），不在本分支内。
@@ -249,6 +249,6 @@ java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
   处理；判定信号可沿用鼠标抓取 + repeat events。
 - **macOS**：1.8 起的 `2.9.2-nightly-20140822`、1.7.5–1.8.1 的 `2.9.1` osx jar 走 Cocoa，
   `insertText:` 是另一条 native 回调，需要单独的类改动与实机验证；按键冲突门槛随这条
-  线一起做（Cocoa 侧同样按游玩/文本框状态开关输入法）。
+  线一起做（Cocoa 侧沿用鼠标抓取 + repeat events 判定）。
 - **1.7.4 及更早**：1.7.3 / 1.7.4 用 `2.9.1-nightly-20131120`，1.7.2 及以前用 `2.9.0`，
   两条版本线各需要自己的类改动与 natives 补丁。
