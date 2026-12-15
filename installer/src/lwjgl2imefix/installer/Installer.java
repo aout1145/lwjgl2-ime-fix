@@ -1,0 +1,141 @@
+package lwjgl2imefix.installer;
+
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * 在已有 .minecraft 目录上生成补丁后的 LWJGL 库文件。
+ *
+ * 官方输入库由启动器按 install_profile.json 准备好；本工具只校验并生成，
+ * 不联网、不写 versions/，不改父版本 JSON。
+ */
+public final class Installer {
+    private static final String USAGE =
+            "用法: java -jar lwjgl2-ime-fix-installer-<版本>.jar "
+                    + "--minecraft-dir <目录> --lwjgl-version <2.9.1|2.9.4-nightly-20150209>";
+
+    private Installer() {}
+
+    public static void main(String[] args) {
+        int code;
+        try {
+            code = run(args);
+        } catch (Exception e) {
+            String message = e.getMessage();
+            System.err.println("错误: " + (message == null || message.isEmpty() ? e.toString() : message));
+            code = 1;
+        }
+        if (code != 0) {
+            System.exit(code);
+        }
+    }
+
+    private static int run(String[] args) throws Exception {
+        String minecraftDir = null;
+        String lwjglVersion = null;
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if ("--help".equals(arg) || "-h".equals(arg)) {
+                System.out.println(USAGE);
+                return 0;
+            }
+            if ("--minecraft-dir".equals(arg)) {
+                if (++i >= args.length) {
+                    throw new IOException("--minecraft-dir 缺少路径\n" + USAGE);
+                }
+                minecraftDir = args[i];
+            } else if (arg.startsWith("--minecraft-dir=")) {
+                minecraftDir = arg.substring("--minecraft-dir=".length());
+            } else if ("--lwjgl-version".equals(arg)) {
+                if (++i >= args.length) {
+                    throw new IOException("--lwjgl-version 缺少版本\n" + USAGE);
+                }
+                lwjglVersion = args[i];
+            } else if (arg.startsWith("--lwjgl-version=")) {
+                lwjglVersion = arg.substring("--lwjgl-version=".length());
+            } else {
+                throw new IOException("未知参数: " + arg + "\n" + USAGE);
+            }
+        }
+        if (minecraftDir == null || minecraftDir.isEmpty()) {
+            throw new IOException("缺少 --minecraft-dir\n" + USAGE);
+        }
+        if (lwjglVersion == null || lwjglVersion.isEmpty()) {
+            throw new IOException("缺少 --lwjgl-version\n" + USAGE);
+        }
+
+        Path root = Paths.get(minecraftDir).toAbsolutePath().normalize();
+        if (!Files.isDirectory(root)) {
+            throw new IOException("Minecraft 目录不存在: " + root);
+        }
+        Path libraries = root.resolve("libraries");
+        if (!Files.isDirectory(libraries)) {
+            throw new IOException("找不到 libraries 目录: " + libraries);
+        }
+
+        InstallPlan plan = InstallPlan.load(lwjglVersion);
+        for (Map.Entry<String, InstallPlan.FileRef> entry : plan.inputs.entrySet()) {
+            Path path = entry.getValue().resolve(libraries, "输入库路径");
+            InstallPlan.verifyFile(path, entry.getValue(), "输入库 " + entry.getKey());
+        }
+
+        Map<String, byte[]> linuxHelpers = new TreeMap<String, byte[]>();
+        linuxHelpers.put("liblwjgl2_ime_fix.so", JarBuilder.readResource("/data/liblwjgl2_ime_fix.so"));
+        linuxHelpers.put("liblwjgl2_ime_fix64.so", JarBuilder.readResource("/data/liblwjgl2_ime_fix64.so"));
+        Map<String, byte[]> windowsHelpers = new TreeMap<String, byte[]>();
+        windowsHelpers.put("lwjgl2_ime_fix.dll", JarBuilder.readResource("/data/lwjgl2_ime_fix.dll"));
+        windowsHelpers.put("lwjgl2_ime_fix64.dll", JarBuilder.readResource("/data/lwjgl2_ime_fix64.dll"));
+
+        Path lwjglInput = plan.inputs.get("lwjgl").resolve(libraries, "输入库路径");
+        Path linuxInput = plan.inputs.get("natives-linux").resolve(libraries, "输入库路径");
+        Path windowsInput = plan.inputs.get("natives-windows").resolve(libraries, "输入库路径");
+        byte[] classPatch = JarBuilder.readResource("/data/lwjgl-ime-fix-" + lwjglVersion + ".jar");
+
+        writeOutput(libraries, plan.outputs.get("lwjgl"),
+                temp -> JarBuilder.writeClassJar(lwjglInput, classPatch, temp));
+        if (plan.hasPlatformOutput()) {
+            Path platformInput = plan.inputs.get("lwjgl-platform").resolve(libraries, "输入库路径");
+            writeOutput(libraries, plan.outputs.get("lwjgl-platform"),
+                    temp -> Files.copy(platformInput, temp, StandardCopyOption.REPLACE_EXISTING));
+        }
+        writeOutput(libraries, plan.outputs.get("natives-linux"),
+                temp -> JarBuilder.writeNatives(linuxInput, linuxHelpers, true, temp));
+        writeOutput(libraries, plan.outputs.get("natives-windows"),
+                temp -> JarBuilder.writeNatives(windowsInput, windowsHelpers, false, temp));
+
+        System.out.println("已生成 lwjgl2-ime-fix " + lwjglVersion + " 的补丁库文件");
+        return 0;
+    }
+
+    private interface Writer {
+        void write(Path temp) throws IOException;
+    }
+
+    private static void writeOutput(Path libraries, InstallPlan.FileRef expected, Writer writer)
+            throws IOException {
+        Path target = expected.resolve(libraries, "输出库路径");
+        Path parent = target.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Path temp = Files.createTempFile(parent, ".lwjgl2-ime-fix-", ".tmp");
+        try {
+            writer.write(temp);
+            InstallPlan.verifyFile(temp, expected, "生成文件");
+            try {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+        System.out.println("  " + expected.path);
+    }
+}

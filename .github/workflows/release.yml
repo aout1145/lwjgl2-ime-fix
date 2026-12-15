@@ -33,16 +33,11 @@ jobs:
       - name: 构建与校验
         run: |
           python3 tools/build.py --check
-          python3 tools/natives.py
-          python3 tools/repack.py
+          python3 tools/installer.py
+          python3 tools/test_installer.py
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: |
-            out/lwjgl-ime-fix-*.jar
-            out/lwjgl-platform-*-ime-fix-natives-*.jar
-            out/lwjgl2_ime_fix*.dll
-            out/liblwjgl2_ime_fix*.so
-            out/repacked/*.jar
-            out/manifest.json
+            out/lwjgl2-ime-fix-installer-*.jar
           generate_release_notes: true

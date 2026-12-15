@@ -20,8 +20,7 @@
 
 ```bash
 tools/build.py --check     # 校验上游源码与补丁差异、产出补丁 jar
-tools/repack.py [版本线...]   # 产出补丁后的完整 jar
-tools/natives.py [版本线...]   # 产出 Linux / Windows natives jar 与辅助 DLL
+tools/installer.py         # 编译辅助库、打包并验证统一的 installer jar
 ```
 
 具体参数与冒烟测试见 README。联网只在拉取上游源码 / 官方 jar 时需要。
@@ -36,7 +35,8 @@ tools/natives.py [版本线...]   # 产出 Linux / Windows natives jar 与辅助
 - 新增的类与方法越少越好，优先复用上游已有的私有方法。
 - 覆盖 LWJGL 的类必须写进官方 jar 的副本，不要另加一个 jar 挂到 classpath。
 - 产物里的坐标与版本串沿用上游，不自行加后缀。
-- 产物的 `sha1` / `size` 必须可复现，构建不能依赖时间戳或环境。
+- 产物的 `sha1` / `size` 必须可复现，构建不能依赖时间戳或环境。例外：installer jar
+  内嵌的 `version.json` 的 `releaseTime` 取构建时间，installer jar 本身豁免可复现。
 
 ## 测试
 

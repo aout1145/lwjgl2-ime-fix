@@ -27,14 +27,15 @@ LWJGL 2.9.x 的输入法修复分支，让 Minecraft 老版本在 Windows / Linu
   - 恢复：`ImmAssociateContextEx(hwnd, NULL, IACE_DEFAULT)`
   - 销毁窗口前恢复 IME；加载或调用失败只记日志，退回 IME 常开。
 
-  窗口 IME 接口由 natives-windows jar 里的辅助 DLL `lwjgl2_ime_fix.dll` /
-  `lwjgl2_ime_fix64.dll` 提供，源码在 `native/windows/`。按 `Sys.is64Bit()` 选 32/64 位，
-  依次在 `org.lwjgl.librarypath` 的各目录里找，找不到再用 `java.library.path`。
+  窗口 IME 接口由 installer 生成的 natives-windows jar 里的辅助 DLL
+  `lwjgl2_ime_fix.dll` / `lwjgl2_ime_fix64.dll` 提供，源码在 `native/windows/`。
+  按 `Sys.is64Bit()` 选 32/64 位，依次在 `org.lwjgl.librarypath` 的各目录里找，
+  找不到再用 `java.library.path`。
 
 ### Linux
 
 1. `liblwjgl*.so` 在 `XOpenIM` 前设置 `XSetLocaleModifiers("@im=none")`，输入法无法
-   拿到 IC。构建时把该字符串原地清零 9 字节，等价于传空串。
+   拿到 IC。installer 生成 natives-linux jar 时把该字符串原地清零 9 字节，等价于传空串。
 2. `LinuxDisplay.processEvents` 先调 `XFilterEvent` 再判断事件窗口，避免输入法协议消息
    被窗口过滤掉。
 3. 被 `XFilterEvent` 命中的按键直接丢弃，只保留 XIM 提交产生的合成 `KeyPress` 经
@@ -45,9 +46,9 @@ LWJGL 2.9.x 的输入法修复分支，让 Minecraft 老版本在 Windows / Linu
    恒为真。
 5. 游玩中（鼠标被抓且不在文字输入）按键不经过 `XFilterEvent`，直接按普通按键处理；
    XIM 协议消息仍始终过滤。抓取/释放鼠标以及 repeat events 变化时，同时通过
-   natives-linux jar 里的辅助库 `liblwjgl2_ime_fix.so` / `liblwjgl2_ime_fix64.so`
-   调用 `XUnsetICFocus` / `XSetICFocus` 切换 XIC 焦点，使输入法层也不消费游玩按键；
-   辅助库加载或调用失败时退回只跳过 `XFilterEvent`。
+   installer 生成的 natives-linux jar 里的辅助库 `liblwjgl2_ime_fix.so` /
+   `liblwjgl2_ime_fix64.so` 调用 `XUnsetICFocus` / `XSetICFocus` 切换 XIC 焦点，
+   使输入法层也不消费游玩按键；辅助库加载或调用失败时退回只跳过 `XFilterEvent`。
 
 Windows 与 Linux 都用「抓取沿 + repeat 变化」判断文字输入：抓取鼠标时已经打开的
 repeat events 视为残留并忽略，抓取期间从关到开才算 mod 主动打开文字输入；此时保留
@@ -56,116 +57,128 @@ repeat events 视为残留并忽略，抓取期间从关到开才算 mod 主动�
 
 ## 产物
 
-### 下载的补丁文件（Release）
+Release 只发布一个统一的 installer jar：
 
-| 文件 | 内容 |
-|---|---|
-| `out/lwjgl-ime-fix-<版本>.jar` | Java 类补丁（~46 KB）：只有 4 个 `.class` 及其内部类，没有 native 辅助库 |
-| `out/lwjgl2_ime_fix.dll` | x86 Windows 辅助 DLL |
-| `out/lwjgl2_ime_fix64.dll` | x64 Windows 辅助 DLL |
-| `out/liblwjgl2_ime_fix.so` | x86 Linux 辅助共享库 |
-| `out/liblwjgl2_ime_fix64.so` | x64 Linux 辅助共享库 |
+```text
+out/lwjgl2-ime-fix-installer-<版本>.jar
+```
 
-DLL 由 `native/windows/lwjgl2_ime_fix.c` 用 mingw-w64 编译得到，共享库由
-`native/linux/lwjgl2_ime_fix.c` 用 gcc `-m32` / `-m64` 编译得到，`tools/natives.py`
-输出到 `out/`，不提交进仓库。
+`<版本>` 来自仓库根目录的 `VERSION` 文件（当前 `0.0.5`）。jar 内布局：
 
-Release 另附完整替换文件（大小接近官方原件），供直接测试/参考：
+```text
+META-INF/MANIFEST.MF
+install_profile.json
+versions/
+  2.9.1/version.json
+  2.9.4-nightly-20150209/version.json
+data/
+  install.properties
+  lwjgl-ime-fix-2.9.1.jar
+  lwjgl-ime-fix-2.9.4-nightly-20150209.jar
+  lwjgl2_ime_fix.dll
+  lwjgl2_ime_fix64.dll
+  liblwjgl2_ime_fix.so
+  liblwjgl2_ime_fix64.so
+lwjgl2imefix/installer/*.class
+```
 
-- `out/lwjgl-platform-<版本>-ime-fix-natives-linux.jar`：官方 natives-linux jar，
-  改过其中的 `liblwjgl*.so`（`@im=none` 清零），并追加 `liblwjgl2_ime_fix.so` /
-  `liblwjgl2_ime_fix64.so`。
-- `out/lwjgl-platform-<版本>-ime-fix-natives-windows.jar`：官方 natives-windows jar，
-  追加了上面两个 DLL。
-- `out/repacked/lwjgl-<版本>-ime-fix.jar`：官方 `lwjgl.jar`，覆盖了类补丁。
-
-`out/manifest.json` 分两块（`schema: 1`）：
-
-- `downloads`：需要下载的补丁组件
-  - `downloads.class_patches[版本线]`：`artifact` / `size` / `sha1` / `classes`
-  - `downloads.linux_helpers["x86" | "x64"]`：`artifact` / `size` / `sha1`
-  - `downloads.windows_helpers["x86" | "x64"]`：`artifact` / `size` / `sha1`
-- `generated`：完整替换文件的参考信息，`generated[版本线]` 下分 `lwjgl`、
-  `natives-linux`、`natives-windows`，各含 `artifact` / `size` / `sha1`
-
-### 启动器生成的文件（用户机器）
-
-启动器不下载、也不内嵌下面三个完整文件，而是在用户机器上从官方原件生成，放到
-`<libraries>` 下：
-
-- `<libraries>/org/lwjgl/lwjgl/lwjgl/<版本串>/lwjgl-<版本串>.jar`：
-  复制官方 `lwjgl.jar`，用类补丁 jar 覆盖同名条目。
-- `<libraries>/org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-linux.jar`：
-  复制官方 natives-linux jar，把 `liblwjgl.so` / `liblwjgl64.so` 里的
-  `"@im=none\0"` 抹成 9 个 0，再追加 `liblwjgl2_ime_fix.so` /
-  `liblwjgl2_ime_fix64.so`（来自 Release 的上述文件，或 `tools/natives.py` 的构建输出）。
-- `<libraries>/org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-windows.jar`：
-  复制官方 natives-windows jar，追加 `lwjgl2_ime_fix.dll` / `lwjgl2_ime_fix64.dll`
-  （DLL 来自 Release 的上述文件，或 `tools/natives.py` 的构建输出）。
+installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联网、不写 `versions/`，
+也不改父版本 JSON 或 `launcher_profiles.json`。jar 内 `version.json` 的 `releaseTime`
+取构建时间，因此 installer jar 本身豁免可复现要求；它生成到 `libraries/` 的补丁库
+仍是确定性输出，`sha1` / `size` 固定写在内嵌 `version.json` 中。
 
 ## 接入启动器
 
-补丁库的 `name` 沿用官方坐标，只把版本串换成 `<上游版本>-<本项目版本>-ime-fix`
-（`<本项目版本>` 是 release tag 去掉 `v`，如 `0.0.3`）。版本串不同就落在不同目录，
-不会和官方文件或其他补丁版本冲突。
+### 1. 读取输入清单
 
-`<libraries>` 是版本的库目录；`downloads.path` 必须等于按 maven 坐标推导的路径
-`group/artifact/version/artifact-version[-classifier].jar`，分类器固定为
-`natives-linux`、`natives-windows`。官方原件在 `<libraries>` 下按 maven 坐标摆放，
-原版 JSON（`dmcl-patches[0]`）里仍有它们的下载地址。
-
-参考实现：类覆盖见 `tools/repack.py`，natives jar 见 `tools/natives.py`。
-
-生成文件没有 `url`，启动器只校验本地文件：缺失或与 `sha1` / `size` 不符时直接报错，
-不会自己下载。生成时机最晚是第一次启动前。
-
-### `dmcl-patches` 条目
-
-下面是结构示意，尖括号 `<...>` 是占位符，不能直接复制。以 1.8.9 / 1.12.2 的
-`2.9.4-nightly-20150209` 为例；`rules` 必须与目标条目原样一致：
+启动器从 installer jar 根目录读取 `install_profile.json`，按 `--lwjgl-version` 选择
+`targets.<lwjgl版本>`。每条线的 `libraries` 用标准 Mojang library 结构列出需要预先准备
+的官方库：
 
 ```json
 {
-  "name": "lwjgl2-ime-fix",
-  "version": "<本项目版本，如 0.0.3>",
+  "spec": 1,
+  "profile": "lwjgl2-ime-fix",
+  "version": "0.0.5",
+  "targets": {
+    "2.9.4-nightly-20150209": {
+      "versionJson": "/versions/2.9.4-nightly-20150209/version.json",
+      "libraries": [
+        {
+          "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209",
+          "downloads": {
+            "artifact": { "path": "...", "url": "...", "sha1": "...", "size": 0 }
+          }
+        },
+        {
+          "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209",
+          "downloads": {
+            "artifact": { "path": "...", "url": "...", "sha1": "...", "size": 0 },
+            "classifiers": {
+              "natives-linux": { "path": "...", "url": "...", "sha1": "...", "size": 0 },
+              "natives-windows": { "path": "...", "url": "...", "sha1": "...", "size": 0 }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+- 启动器把 `downloads.artifact` 与 `downloads.classifiers` 里的每个文件下载到
+  `<root>/libraries/<path>`，并按 `sha1` / `size` 校验。
+- `2.9.4-nightly-20150209` 有 4 个输入文件（`lwjgl` 主 jar、`lwjgl-platform` 22 字节
+  空主 jar、Linux/Windows natives jar）。
+- `2.9.1` 的 `lwjgl-platform` 官方没有主 jar，所以只列 Linux/Windows 两个 classifiers。
+
+### 2. 调用 installer
+
+```bash
+java -jar lwjgl2-ime-fix-installer-0.0.5.jar \
+    --minecraft-dir <root> \
+    --lwjgl-version <2.9.1|2.9.4-nightly-20150209>
+```
+
+- 支持 `--help`；失败时非 0 退出并在 stderr 打印原因。
+- installer 在 `<root>/libraries/` 下按清单里的 `path` 定位输入文件，校验存在、大小与
+  `sha1`；缺失或不符直接报错，不联网。
+- 在 `<root>/libraries/` 的补丁坐标下生成文件（先写临时文件，校验后替换）：
+  - `lwjgl-<版本串>-ime-fix.jar`：复制官方 `lwjgl.jar`，用内嵌类补丁覆盖同名条目；
+  - `lwjgl-platform-<版本串>-ime-fix.jar`（仅 `2.9.4-nightly-20150209`）：原样复制官方
+    22 字节空主 jar；
+  - `lwjgl-platform-<版本串>-ime-fix-natives-linux.jar`：复制官方 natives-linux jar，
+    把 `liblwjgl.so` / `liblwjgl64.so` 里的 `"@im=none\0"` 抹成 9 个 0，再追加内嵌
+    `liblwjgl2_ime_fix.so` / `liblwjgl2_ime_fix64.so`；
+  - `lwjgl-platform-<版本串>-ime-fix-natives-windows.jar`：复制官方 natives-windows jar，
+    追加内嵌 `lwjgl2_ime_fix.dll` / `lwjgl2_ime_fix64.dll`。
+- 补丁坐标的版本串是 `<上游版本>-<补丁版本>-ime-fix`，路径符合 maven 布局
+  `group/artifact/version/artifact-version[-classifier].jar`。
+- 生成 jar 的条目顺序、固定 1980 时间戳和 STORED 存储方式固定，不依赖 JDK 的压缩实现
+  或本机时区；生成后按内嵌 `version.json` 核对 `sha1` / `size`，不一致报错。
+
+### 3. 使用内嵌版本模板
+
+jar 内 `versions/<lwjgl版本>/version.json` 是固定模板，只有 `id`、`releaseTime`、
+`libraries` 三个字段，不含 `inheritsFrom`、`version`、`mainClass`、`jar`、`type`：
+
+```json
+{
+  "id": "lwjgl2-ime-fix-2.9.4-nightly-20150209-0.0.5",
+  "releaseTime": "2026-12-15T12:00:00+00:00",
   "libraries": [
     {
-      "name": "org.lwjgl.lwjgl:lwjgl:<版本串>",
+      "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209-0.0.5-ime-fix",
       "rules": [
         { "action": "allow" },
         { "action": "disallow", "os": { "name": "osx" } }
       ],
       "downloads": {
         "artifact": {
-          "path": "org/lwjgl/lwjgl/lwjgl/<版本串>/lwjgl-<版本串>.jar",
-          "sha1": "<启动器生成文件的 sha1>",
-          "size": "<字节数>"
-        }
-      }
-    },
-    {
-      "name": "org.lwjgl.lwjgl:lwjgl-platform:<版本串>",
-      "rules": [
-        { "action": "allow" },
-        { "action": "disallow", "os": { "name": "osx" } }
-      ],
-      "natives": {
-        "linux": "natives-linux",
-        "osx": "natives-osx",
-        "windows": "natives-windows"
-      },
-      "downloads": {
-        "classifiers": {
-          "natives-linux": {
-            "path": "org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-linux.jar",
-            "sha1": "<启动器生成文件的 sha1>",
-            "size": "<字节数>"
-          },
-          "natives-windows": {
-            "path": "org/lwjgl/lwjgl/lwjgl-platform/<版本串>/lwjgl-platform-<版本串>-natives-windows.jar",
-            "sha1": "<启动器生成文件的 sha1>",
-            "size": "<字节数>"
-          }
+          "url": "",
+          "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209-0.0.5-ime-fix/lwjgl-2.9.4-nightly-20150209-0.0.5-ime-fix.jar",
+          "sha1": "...",
+          "size": 0
         }
       }
     }
@@ -173,14 +186,14 @@ Release 另附完整替换文件（大小接近官方原件），供直接测试
 }
 ```
 
-要点：
-
-- 版本串以 `-ime-fix` 结尾。启动器按 `group:artifact` 取版本高者；
-  `…-ime-fix-0.0.3` 会被当成预发布，反而比上游低。
-- `natives-linux` 和 `natives-windows` 两个分类器都要填；条目不写 `url`，
-  `sha1` / `size` 用实际生成的文件计算。
-- `2.9.1` 结构相同，版本串是 `2.9.1-<本项目版本>-ime-fix`；`rules` 按目标版本复制：
-  1.7.5–1.7.10 没有 `rules`，1.8 / 1.8.1 是 `allow` + `disallow osx`。
+- 启动器读取对应版本线的模板，自己填入 `inheritsFrom`（或与父版本的 libraries 合并），
+  写入 `versions/<id>/<id>.json`；installer 本身不写这个文件。
+- `id` 固定为 `lwjgl2-ime-fix-<lwjgl版本>-<补丁版本>`。
+- `rules` 两条 LWJGL 库固定为仅 Linux/Windows（`allow` + `disallow osx`），macOS 继续
+  继承父版本的原 LWJGL；`natives` 固定为 `linux` / `windows`，`extract.exclude` 固定为
+  `META-INF/`。
+- `2.9.1` 的 `lwjgl-platform` 条目只有 `classifiers`，没有 `artifact`。
+- 补丁库的 `url` 为空，启动器按 `path` 读取本地文件并校验 `sha1` / `size`。
 
 ## 构建与测试
 
@@ -189,10 +202,8 @@ Release 另附完整替换文件（大小接近官方原件），供直接测试
 `x86_64-w64-mingw32-gcc`）。
 
 ```bash
-tools/build.py --check          # 校验上游源码与补丁差异，产出补丁 jar
-tools/build.py 2.9.1            # 只构建一条版本线
-tools/natives.py                # 产出全部版本线的 Linux 与 Windows natives jar
-tools/repack.py                 # 产出全部版本线的完整 jar（out/repacked/）
+tools/build.py --check          # 校验上游源码与补丁差异，产出类补丁 jar
+tools/installer.py              # 编译辅助库、打包并验证统一的 installer jar
 ```
 
 `--check` 先用未改动的上游源码重编译，要求指令流与官方 class 一致；再比较补丁后的
@@ -204,28 +215,39 @@ class，只允许以下方法变化：`WindowsKeyboard.handleChar`、`WindowsDis
 `LinuxDisplay.processEvents`、`LinuxDisplay.grabMouse`、`LinuxDisplay.updateIme`。
 失败时打印指令 diff。
 
-`tools/natives.py` 接受版本线名（如 `2.9.1`），不带参数时处理全部；加 `--linux-only`
-则跳过需要 mingw-w64 的 Windows 部分（Linux 辅助共享库仍需 gcc）。校验官方
-natives jar 的 sha1。Linux 先用 gcc `-m32` / `-m64` 把
-`native/linux/lwjgl2_ime_fix.c` 编译成 `out/liblwjgl2_ime_fix.so` /
-`out/liblwjgl2_ime_fix64.so`，再抹掉 `@im=none` 并把两个共享库追加进 natives jar；
-Windows 先用 mingw-w64 把 `native/windows/lwjgl2_ime_fix.c` 编译成
-`out/lwjgl2_ime_fix.dll` / `out/lwjgl2_ime_fix64.dll`，再追加进 natives jar。
-`native/` 只放源码和 `.def`，不提交编译产物。补丁 jar、辅助库、natives jar 与
-完整 lwjgl jar 的 `size` / `sha1` 写进 `out/manifest.json`。
+`tools/installer.py` 先用 gcc `-m32` / `-m64` 把 `native/linux/lwjgl2_ime_fix.c`
+编译成 `out/liblwjgl2_ime_fix.so` / `out/liblwjgl2_ime_fix64.so`，用 mingw-w64 把
+`native/windows/lwjgl2_ime_fix.c` 编译成 `out/lwjgl2_ime_fix.dll` /
+`out/lwjgl2_ime_fix64.dll`；本地没有 mingw-w64 时可加 `--linux-only` 跳过 Windows
+编译，直接复用 `out/` 里已有的 DLL。然后编译 `installer/src/` 下的 Java 安装器，
+把 `out/` 的类补丁 jar 与辅助库作为 `data/` 资源，先用安装器在临时目录生成两条
+版本线的补丁库并采集 `sha1` / `size` 写入内嵌 `version.json`，再打包最终 installer
+jar 并重新验证。`native/` 只放源码和 `.def`，不提交编译产物；`out/` 里的中间产物
+不进入 Release。
 
 `cache/` 放上游源码与官方 jar；缺失时自动从 GitHub / BMCLAPI 拉取，之后可离线构建。
 
 冒烟测试（Linux 需要 X 显示；Wayland 下走 XWayland）：
 
+先在含官方 LWJGL 库的测试 `.minecraft` 上执行一次 installer：
+
+```bash
+java -jar out/lwjgl2-ime-fix-installer-0.0.5.jar \
+    --minecraft-dir <root> --lwjgl-version 2.9.4-nightly-20150209
+```
+
+再用生成的补丁库运行探针：
+
 ```bash
 javac -cp cache/lwjgl-2.9.4-nightly-20150209.jar -d /tmp/probe tools/probe/ImeProbe.java
-unzip -q out/lwjgl-platform-2.9.4-nightly-20150209-ime-fix-natives-linux.jar -d /tmp/natives
-java -cp /tmp/probe:out/repacked/lwjgl-2.9.4-nightly-20150209-ime-fix.jar \
+ROOT=<root>
+PATCH=2.9.4-nightly-20150209-0.0.5-ime-fix
+unzip -q "$ROOT/libraries/org/lwjgl/lwjgl/lwjgl-platform/$PATCH/lwjgl-platform-$PATCH-natives-linux.jar" -d /tmp/natives
+java -cp "/tmp/probe:$ROOT/libraries/org/lwjgl/lwjgl/lwjgl/$PATCH/lwjgl-$PATCH.jar" \
     -Djava.library.path=/tmp/natives ImeProbe 10
 ```
 
-Windows 上把 `out/lwjgl-platform-<版本>-ime-fix-natives-windows.jar` 解压到 natives 目录，
+Windows 上把对应 `lwjgl-platform-$PATCH-natives-windows.jar` 解压到 natives 目录，
 `-cp` 改用 `;` 分隔并让 `-Djava.library.path` 指向该目录，运行同样命令。
 
 探针逐条打印键盘事件。切到中文输入法连续提交两段中文，应看到汉字事件

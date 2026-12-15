@@ -37,14 +37,22 @@ TARGETS = {
         "jar": {
             "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/lwjgl-2.9.4-nightly-20150209.jar",
             "sha1": "697517568c68e78ae0b4544145af031c81082dfe",
+            "size": 1047168,
+        },
+        "platform": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209.jar",
+            "sha1": "b04f3ee8f5e43fa3b162981b50bb72fe1acabb33",
+            "size": 22,
         },
         "natives_linux": {
             "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209-natives-linux.jar",
             "sha1": "931074f46c795d2f7b30ed6395df5715cfd7675b",
+            "size": 578680,
         },
         "natives_windows": {
             "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209-natives-windows.jar",
             "sha1": "b84d5102b9dbfabfeb5e43c7e2828d98a7fc80e0",
+            "size": 613748,
         },
     },
     "2.9.1": {
@@ -52,14 +60,17 @@ TARGETS = {
         "jar": {
             "path": "org/lwjgl/lwjgl/lwjgl/2.9.1/lwjgl-2.9.1.jar",
             "sha1": "f58c5aabcef0e41718a564be9f8e412fff8db847",
+            "size": 1014790,
         },
         "natives_linux": {
             "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1/lwjgl-platform-2.9.1-natives-linux.jar",
             "sha1": "aa9aae879af8eb378e22cfc64db56ec2ca9a44d1",
+            "size": 571424,
         },
         "natives_windows": {
             "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1/lwjgl-platform-2.9.1-natives-windows.jar",
             "sha1": "4c517eca808522457dd95ee8fc1fbcdbb602efbe",
+            "size": 611334,
         },
     },
 }
@@ -104,10 +115,19 @@ def fetch_cached(
     return path
 
 
-def official_jar(target: str, extra: str | None) -> pathlib.Path:
+def official_jar(target: str, extra: str | None = None) -> pathlib.Path:
     path = CACHE / f"lwjgl-{target}.jar"
     url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['jar']['path']}"
     return fetch_cached(path, extra, url, TARGETS[target]["jar"]["sha1"])
+
+
+def official_platform(target: str, extra: str | None = None) -> pathlib.Path:
+    info = TARGETS[target].get("platform")
+    if info is None:
+        raise SystemExit(f"{target}: 没有官方 lwjgl-platform 主 jar")
+    path = CACHE / f"lwjgl-platform-{target}.jar"
+    url = f"https://bmclapi2.bangbang93.com/libraries/{info['path']}"
+    return fetch_cached(path, extra, url, info["sha1"])
 
 
 def official_natives_linux(target: str, extra: str | None = None) -> pathlib.Path:
@@ -258,8 +278,19 @@ def check_patch(upstream: pathlib.Path, patched: pathlib.Path) -> None:
     relative = pathlib.Path("org/lwjgl/opengl")
     expected = {
         "WindowsKeyboard": {"handleChar"},
-        "WindowsDisplay": {"update", "destroyWindow", "updateIme", "nSetImeEnabled", "grabMouse"},
-        "LinuxKeyboard": {"translateEvent", "handleKeyEvent", "setICFocus", "nSetICFocus"},
+        "WindowsDisplay": {
+            "update",
+            "destroyWindow",
+            "updateIme",
+            "nSetImeEnabled",
+            "grabMouse",
+        },
+        "LinuxKeyboard": {
+            "translateEvent",
+            "handleKeyEvent",
+            "setICFocus",
+            "nSetICFocus",
+        },
         "LinuxDisplay": {"destroyWindow", "processEvents", "grabMouse", "updateIme"},
     }
     for name, want in expected.items():
@@ -365,33 +396,7 @@ def build(target: str, jar_override: str | None, check: bool) -> dict:
         "sha1": sha1(output),
         "classes": [path.name for path in members],
     }
-    update_manifest("downloads", ("class_patches",), target, entry)
     return {"target": target, **entry}
-
-
-def update_manifest(
-    section: str, groups: tuple[str, ...], key: str, value: dict
-) -> None:
-    """写回 out/manifest.json：只更新 section.groups.key，其余条目保留。"""
-    path = OUT / "manifest.json"
-    data = None
-    if path.exists():
-        try:
-            data = json.loads(path.read_text())
-        except json.JSONDecodeError:
-            data = None
-    if not isinstance(data, dict) or data.get("schema") != 1:
-        data = {
-            "schema": 1,
-            "downloads": {"class_patches": {}, "windows_helpers": {}},
-            "generated": {},
-        }
-    node = data.setdefault(section, {})
-    for group in groups:
-        node = node.setdefault(group, {})
-    node[key] = value
-    OUT.mkdir(exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def main(argv: list[str]) -> int:

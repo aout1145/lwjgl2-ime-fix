@@ -6,7 +6,7 @@
  *
  * 不使用 jni.h：这里只声明用到的 JNI ABI 类型，避免不同架构头文件差异。
  *
- * 由 tools/natives.py 用 gcc -m32 / -m64 编译成
+ * 由 tools/installer.py 用 gcc -m32 / -m64 编译成
  * liblwjgl2_ime_fix.so / liblwjgl2_ime_fix64.so，编译产物写到 out/，
  * 不提交进仓库。
  */
