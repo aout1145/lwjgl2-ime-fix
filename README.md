@@ -85,9 +85,10 @@ lwjgl2imefix/installer/*.class
 ```
 
 installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联网、不写 `versions/`，
-也不改父版本 JSON 或 `launcher_profiles.json`。jar 内 `version.json` 的 `releaseTime`
-取构建时间，因此 installer jar 本身豁免可复现要求；它生成到 `libraries/` 的补丁库
-仍是确定性输出，`sha1` / `size` 固定写在内嵌 `version.json` 中。
+也不改父版本 JSON 或 `launcher_profiles.json`。jar 内 `install_profile.json` 与
+`version.json` 的 `releaseTime` 取构建时间，因此 installer jar 本身豁免可复现要求；
+它生成到 `libraries/` 的补丁库仍是确定性输出，`sha1` / `size` 固定写在内嵌
+`version.json` 中。
 
 ## 接入启动器
 
@@ -102,6 +103,7 @@ installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联�
   "spec": 1,
   "profile": "lwjgl2-ime-fix",
   "version": "0.0.5",
+  "releaseTime": "2026-12-15T12:00:00+00:00",
   "targets": {
     "2.9.4-nightly-20150209": {
       "versionJson": "/versions/2.9.4-nightly-20150209/version.json",

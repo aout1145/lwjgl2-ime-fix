@@ -115,6 +115,9 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.profile["spec"], 1)
         self.assertEqual(self.profile["profile"], "lwjgl2-ime-fix")
         self.assertEqual(self.profile["version"], VERSION)
+        self.assertIn("releaseTime", self.profile)
+        for template in self.templates.values():
+            self.assertEqual(template["releaseTime"], self.profile["releaseTime"])
         self.assertEqual(set(self.profile["targets"]), set(TARGETS))
         for target, target_profile in self.profile["targets"].items():
             self.assertEqual(

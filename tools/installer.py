@@ -145,7 +145,7 @@ def official_download(info: dict) -> dict:
     }
 
 
-def build_install_profile(version: str) -> dict:
+def build_install_profile(version: str, release_time: str) -> dict:
     targets = {}
     for target, info in TARGETS.items():
         downloads = {
@@ -176,6 +176,7 @@ def build_install_profile(version: str) -> dict:
         "spec": 1,
         "profile": "lwjgl2-ime-fix",
         "version": version,
+        "releaseTime": release_time,
         "targets": targets,
     }
 
@@ -435,7 +436,7 @@ def main(argv: list[str]) -> int:
     resources.mkdir(parents=True)
 
     compile_installer(classes)
-    profile = build_install_profile(version)
+    profile = build_install_profile(version, release_time)
     templates = {
         target: build_version_template(target, version, release_time)
         for target in TARGETS
