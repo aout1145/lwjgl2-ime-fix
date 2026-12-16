@@ -117,7 +117,7 @@ def fetch_cached(
 
 def official_jar(target: str, extra: str | None = None) -> pathlib.Path:
     path = CACHE / f"lwjgl-{target}.jar"
-    url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['jar']['path']}"
+    url = f"https://libraries.minecraft.net/{TARGETS[target]['jar']['path']}"
     return fetch_cached(path, extra, url, TARGETS[target]["jar"]["sha1"])
 
 
@@ -126,19 +126,21 @@ def official_platform(target: str, extra: str | None = None) -> pathlib.Path:
     if info is None:
         raise SystemExit(f"{target}: 没有官方 lwjgl-platform 主 jar")
     path = CACHE / f"lwjgl-platform-{target}.jar"
-    url = f"https://bmclapi2.bangbang93.com/libraries/{info['path']}"
+    url = f"https://libraries.minecraft.net/{info['path']}"
     return fetch_cached(path, extra, url, info["sha1"])
 
 
 def official_natives_linux(target: str, extra: str | None = None) -> pathlib.Path:
     path = CACHE / f"lwjgl-platform-{target}-natives-linux.jar"
-    url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['natives_linux']['path']}"
+    url = f"https://libraries.minecraft.net/{TARGETS[target]['natives_linux']['path']}"
     return fetch_cached(path, extra, url, TARGETS[target]["natives_linux"]["sha1"])
 
 
 def official_natives_windows(target: str, extra: str | None = None) -> pathlib.Path:
     path = CACHE / f"lwjgl-platform-{target}-natives-windows.jar"
-    url = f"https://bmclapi2.bangbang93.com/libraries/{TARGETS[target]['natives_windows']['path']}"
+    url = (
+        f"https://libraries.minecraft.net/{TARGETS[target]['natives_windows']['path']}"
+    )
     return fetch_cached(path, extra, url, TARGETS[target]["natives_windows"]["sha1"])
 
 
