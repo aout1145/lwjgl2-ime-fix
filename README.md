@@ -65,7 +65,7 @@ Release 只发布一个统一的 installer jar：
 out/lwjgl2-ime-fix-installer-<版本>.jar
 ```
 
-`<版本>` 来自仓库根目录的 `VERSION` 文件（当前 `0.0.5`）。jar 内布局：
+`<版本>` 来自仓库根目录的 `VERSION` 文件（当前 `0.0.6`）。jar 内布局：
 
 ```text
 META-INF/MANIFEST.MF
@@ -102,7 +102,7 @@ installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联�
 {
   "spec": 1,
   "profile": "lwjgl2-ime-fix",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "releaseTime": "2026-12-15T12:00:00+00:00",
   "targets": {
     "2.9.4-nightly-20150209": {
@@ -139,7 +139,7 @@ installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联�
 ### 2. 调用 installer
 
 ```bash
-java -jar lwjgl2-ime-fix-installer-0.0.5.jar \
+java -jar lwjgl2-ime-fix-installer-0.0.6.jar \
     --minecraft-dir <root> \
     --lwjgl-version <2.9.1|2.9.4-nightly-20150209>
 ```
@@ -169,11 +169,11 @@ jar 内 `versions/<lwjgl版本>/version.json` 是固定模板，只有 `id`、`r
 
 ```json
 {
-  "id": "lwjgl2-ime-fix-2.9.4-nightly-20150209-0.0.5",
+  "id": "lwjgl2-ime-fix-2.9.4-nightly-20150209-0.0.6",
   "releaseTime": "2026-12-15T12:00:00+00:00",
   "libraries": [
     {
-      "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209-0.0.5-ime-fix",
+      "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209-0.0.6-ime-fix",
       "rules": [
         { "action": "allow" },
         { "action": "disallow", "os": { "name": "osx" } }
@@ -181,7 +181,7 @@ jar 内 `versions/<lwjgl版本>/version.json` 是固定模板，只有 `id`、`r
       "downloads": {
         "artifact": {
           "url": "",
-          "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209-0.0.5-ime-fix/lwjgl-2.9.4-nightly-20150209-0.0.5-ime-fix.jar",
+          "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209-0.0.6-ime-fix/lwjgl-2.9.4-nightly-20150209-0.0.6-ime-fix.jar",
           "sha1": "...",
           "size": 0
         }
@@ -237,7 +237,7 @@ jar 并重新验证。`native/` 只放源码和 `.def`，不提交编译产物�
 先在含官方 LWJGL 库的测试 `.minecraft` 上执行一次 installer：
 
 ```bash
-java -jar out/lwjgl2-ime-fix-installer-0.0.5.jar \
+java -jar out/lwjgl2-ime-fix-installer-0.0.6.jar \
     --minecraft-dir <root> --lwjgl-version 2.9.4-nightly-20150209
 ```
 
@@ -246,7 +246,7 @@ java -jar out/lwjgl2-ime-fix-installer-0.0.5.jar \
 ```bash
 javac -cp cache/lwjgl-2.9.4-nightly-20150209.jar -d /tmp/probe tools/probe/ImeProbe.java
 ROOT=<root>
-PATCH=2.9.4-nightly-20150209-0.0.5-ime-fix
+PATCH=2.9.4-nightly-20150209-0.0.6-ime-fix
 unzip -q "$ROOT/libraries/org/lwjgl/lwjgl/lwjgl-platform/$PATCH/lwjgl-platform-$PATCH-natives-linux.jar" -d /tmp/natives
 java -cp "/tmp/probe:$ROOT/libraries/org/lwjgl/lwjgl/lwjgl/$PATCH/lwjgl-$PATCH.jar" \
     -Djava.library.path=/tmp/natives ImeProbe 10
