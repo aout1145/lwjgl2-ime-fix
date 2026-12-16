@@ -57,7 +57,7 @@ installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联�
 调用 installer：
 
 ```bash
-java -jar lwjgl2-ime-fix-installer-0.1.1.jar \
+java -jar lwjgl2-ime-fix-installer-0.1.2.jar \
     --minecraft-dir <root> \
     --lwjgl-version <2.9.0|2.9.1-nightly-20131120|2.9.1|2.9.3|2.9.4-nightly-20150209>
 ```
@@ -102,11 +102,11 @@ Linux/Windows 辅助库（没有 mingw-w64 时可用 `--linux-only` 复用 `out/
 `.minecraft` 上执行一次 installer，再解压生成的 natives jar 并用补丁库运行探针：
 
 ```bash
-java -jar out/lwjgl2-ime-fix-installer-0.1.1.jar \
+java -jar out/lwjgl2-ime-fix-installer-0.1.2.jar \
     --minecraft-dir <root> --lwjgl-version 2.9.4-nightly-20150209
 javac -cp cache/lwjgl-2.9.4-nightly-20150209.jar -d /tmp/probe tools/probe/ImeProbe.java
 ROOT=<root>
-PATCH=2.9.4-nightly-20150209-0.1.1-ime-fix
+PATCH=2.9.4-nightly-20150209-0.1.2-ime-fix
 unzip -q "$ROOT/libraries/org/lwjgl/lwjgl/lwjgl-platform/$PATCH/lwjgl-platform-$PATCH-natives-linux.jar" -d /tmp/natives
 java -cp "/tmp/probe:$ROOT/libraries/org/lwjgl/lwjgl/lwjgl/$PATCH/lwjgl-$PATCH.jar" \
     -Djava.library.path=/tmp/natives ImeProbe 10
