@@ -120,6 +120,13 @@ public final class Installer {
     private static void writeOutput(Path libraries, InstallPlan.FileRef expected, Writer writer)
             throws IOException {
         Path target = expected.resolve(libraries, "输出库路径");
+        if (!expected.sha1.isEmpty()
+                && Files.isRegularFile(target)
+                && Files.size(target) == expected.size
+                && InstallPlan.sha1(target).equalsIgnoreCase(expected.sha1)) {
+            System.out.println("  " + expected.path + "（已存在）");
+            return;
+        }
         Path parent = target.getParent();
         if (parent != null) {
             Files.createDirectories(parent);

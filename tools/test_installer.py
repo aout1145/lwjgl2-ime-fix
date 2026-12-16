@@ -206,12 +206,18 @@ class InstallerTest(unittest.TestCase):
                     self.assertEqual(path.stat().st_size, entry["size"])
                     first_hashes[entry["path"]] = sha1(path)
 
+                mtimes = {}
+                for entry in output_entries(template):
+                    path = libraries / entry["path"]
+                    os.utime(path, (1, 1))
+                    mtimes[entry["path"]] = path.stat().st_mtime_ns
+
                 result = run_installer(root, target, TZ="America/Los_Angeles")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 for entry in output_entries(template):
-                    self.assertEqual(
-                        sha1(libraries / entry["path"]), first_hashes[entry["path"]]
-                    )
+                    path = libraries / entry["path"]
+                    self.assertEqual(sha1(path), first_hashes[entry["path"]])
+                    self.assertEqual(path.stat().st_mtime_ns, mtimes[entry["path"]])
 
                 # 校验生成内容：类覆盖、Linux marker 清零、辅助库追加
                 lwjgl_output = (
@@ -247,6 +253,35 @@ class InstallerTest(unittest.TestCase):
                 with zipfile.ZipFile(windows_path) as generated:
                     self.assertIn("lwjgl2_ime_fix.dll", generated.namelist())
                     self.assertIn("lwjgl2_ime_fix64.dll", generated.namelist())
+
+    def test_corrupt_output_regenerated(self) -> None:
+        with temp_dir() as text:
+            root = stage_root(pathlib.Path(text))
+            libraries = root / "libraries"
+            target = "2.9.4-nightly-20150209"
+            result = run_installer(root, target)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            entry = output_entries(self.templates[target])[0]
+            path = libraries / entry["path"]
+            path.write_bytes(b"broken")
+            result = run_installer(root, target)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(sha1(path), entry["sha1"])
+            self.assertEqual(path.stat().st_size, entry["size"])
+
+    def test_missing_input_fails_even_with_existing_outputs(self) -> None:
+        with temp_dir() as text:
+            root = stage_root(pathlib.Path(text))
+            target = "2.9.1"
+            result = run_installer(root, target)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = root / "libraries" / output_entries(self.templates[target])[0]["path"]
+            before = output.read_bytes()
+            (root / "libraries" / TARGETS[target]["jar"]["path"]).unlink()
+            result = run_installer(root, target)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("缺少", result.stderr)
+            self.assertEqual(output.read_bytes(), before)
 
     def test_missing_input_fails(self) -> None:
         with temp_dir() as text:

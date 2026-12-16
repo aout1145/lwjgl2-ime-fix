@@ -147,6 +147,7 @@ java -jar lwjgl2-ime-fix-installer-0.0.5.jar \
 - 支持 `--help`；失败时非 0 退出并在 stderr 打印原因。
 - installer 在 `<root>/libraries/` 下按清单里的 `path` 定位输入文件，校验存在、大小与
   `sha1`；缺失或不符直接报错，不联网。
+- 目标文件已存在且 `sha1` / `size` 与内嵌模板一致时跳过生成；不一致才重新生成。
 - 在 `<root>/libraries/` 的补丁坐标下生成文件（先写临时文件，校验后替换）：
   - `lwjgl-<版本串>-ime-fix.jar`：复制官方 `lwjgl.jar`，用内嵌类补丁覆盖同名条目；
   - `lwjgl-platform-<版本串>-ime-fix.jar`（仅 `2.9.4-nightly-20150209`）：原样复制官方
