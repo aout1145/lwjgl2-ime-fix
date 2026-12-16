@@ -51,7 +51,7 @@ final class InstallPlan {
         Properties props = new Properties();
         InputStream in = InstallPlan.class.getResourceAsStream("/data/install.properties");
         if (in == null) {
-            throw new IOException("安装器 jar 缺少资源: /data/install.properties");
+            throw new IOException("Installer jar is missing resource: /data/install.properties");
         }
         try {
             props.load(in);
@@ -61,11 +61,12 @@ final class InstallPlan {
 
         String targetList = props.getProperty("targets");
         if (targetList == null) {
-            throw new IOException("install.properties 缺少 targets");
+            throw new IOException("install.properties is missing targets");
         }
         if (!Arrays.asList(targetList.split(",")).contains(lwjglVersion)) {
             throw new IOException(
-                    "不支持的 lwjgl 版本: " + lwjglVersion + "（支持: " + targetList.replace(',', '、') + "）");
+                    "Unsupported lwjgl version: " + lwjglVersion
+                            + " (supported: " + targetList.replace(",", ", ") + ")");
         }
 
         Map<String, FileRef> inputs = new LinkedHashMap<String, FileRef>();
@@ -87,7 +88,7 @@ final class InstallPlan {
         requireRole(outputs, "natives-linux");
         requireRole(outputs, "natives-windows");
         if (outputs.containsKey("lwjgl-platform") != inputs.containsKey("lwjgl-platform")) {
-            throw new IOException("install.properties 的 lwjgl-platform 输入与输出不一致");
+            throw new IOException("install.properties lwjgl-platform input and output do not match");
         }
         return new InstallPlan(lwjglVersion, inputs, outputs);
     }
@@ -106,57 +107,57 @@ final class InstallPlan {
         String sha1 = props.getProperty(prefix + "sha1");
         String sizeText = props.getProperty(prefix + "size");
         if (sha1 == null || sizeText == null) {
-            throw new IOException("install.properties 的 " + prefix + " 字段不完整");
+            throw new IOException("install.properties is missing fields for " + prefix);
         }
         if ("input".equals(kind) && sha1.isEmpty()) {
-            throw new IOException("install.properties 缺少输入库 sha1: " + prefix);
+            throw new IOException("install.properties is missing input library sha1: " + prefix);
         }
         long size;
         try {
             size = Long.parseLong(sizeText);
         } catch (NumberFormatException e) {
-            throw new IOException("install.properties 的 " + prefix + "size 无效: " + sizeText);
+            throw new IOException("install.properties has invalid size for " + prefix + "size: " + sizeText);
         }
         if (size < 0) {
-            throw new IOException("install.properties 的 " + prefix + "size 不能为负");
+            throw new IOException("install.properties has negative size for " + prefix + "size: " + sizeText);
         }
         return new FileRef(path, sha1, size);
     }
 
     private static void requireRole(Map<String, FileRef> refs, String role) throws IOException {
         if (!refs.containsKey(role)) {
-            throw new IOException("install.properties 缺少 " + role + " 条目");
+            throw new IOException("install.properties is missing entry for " + role);
         }
     }
 
     static Path resolveUnder(Path base, String relative, String what) throws IOException {
         Path path = Paths.get(relative);
         if (path.isAbsolute()) {
-            throw new IOException(what + " 不能是绝对路径: " + relative);
+            throw new IOException(what + " must not be an absolute path: " + relative);
         }
         Path resolved = base.resolve(path).normalize();
         if (!resolved.startsWith(base)) {
-            throw new IOException(what + " 越出 libraries 目录: " + relative);
+            throw new IOException(what + " escapes libraries directory: " + relative);
         }
         return resolved;
     }
 
     static void verifyFile(Path path, FileRef expected, String what) throws IOException {
         if (!Files.isRegularFile(path)) {
-            throw new IOException("缺少" + what + ": " + path);
+            throw new IOException("Missing " + what + ": " + path);
         }
         if (expected.sha1.isEmpty()) {
             return;
         }
         long actualSize = Files.size(path);
         if (actualSize != expected.size) {
-            throw new IOException(what + " 大小不符: " + path
-                    + "（实际 " + actualSize + "，期望 " + expected.size + "）");
+            throw new IOException(what + " size mismatch: " + path
+                    + " (actual " + actualSize + ", expected " + expected.size + ")");
         }
         String actualSha1 = sha1(path);
         if (!actualSha1.equalsIgnoreCase(expected.sha1)) {
-            throw new IOException(what + " sha1 不符: " + path
-                    + "（实际 " + actualSha1 + "，期望 " + expected.sha1 + "）");
+            throw new IOException(what + " sha1 mismatch: " + path
+                    + " (actual " + actualSha1 + ", expected " + expected.sha1 + ")");
         }
     }
 
@@ -165,7 +166,7 @@ final class InstallPlan {
         try {
             digest = MessageDigest.getInstance("SHA-1");
         } catch (NoSuchAlgorithmException e) {
-            throw new IOException("JDK 不支持 SHA-1", e);
+            throw new IOException("JDK does not support SHA-1", e);
         }
         try (InputStream in = Files.newInputStream(path)) {
             byte[] block = new byte[8192];

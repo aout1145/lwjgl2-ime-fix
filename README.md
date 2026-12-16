@@ -42,7 +42,9 @@ Release 只发布 `out/lwjgl2-ime-fix-installer-<版本>.jar`，`<版本>` 取�
 
 installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联网、不写 `versions/`，
 也不改父版本 JSON 或 `launcher_profiles.json`。生成到 `libraries/` 的补丁库是确定性
-输出，`sha1` / `size` 固定写在内嵌 `version.json` 中。
+输出：安装器直接写固定时间、无 extra field 的 STORED zip 条目，不依赖 JDK 的
+`ZipOutputStream` 行为，Java 8u51 与 17+ 的产物字节一致；`sha1` / `size` 固定写在内嵌
+`version.json` 中。installer 的输出与错误信息统一为英文 ASCII，不受平台默认编码影响。
 
 ## 接入启动器
 

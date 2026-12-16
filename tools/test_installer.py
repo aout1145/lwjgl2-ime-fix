@@ -246,6 +246,9 @@ class InstallerTest(unittest.TestCase):
                     self.assertNotIn(b"@im=none\x00", generated.read("liblwjgl64.so"))
                     self.assertIn("liblwjgl2_ime_fix.so", generated.namelist())
                     self.assertIn("liblwjgl2_ime_fix64.so", generated.namelist())
+                    for info in generated.infolist():
+                        self.assertEqual(info.extra, b"")
+                        self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
                 windows_path = (
                     libraries
                     / platform_downloads["classifiers"]["natives-windows"]["path"]
@@ -282,7 +285,7 @@ class InstallerTest(unittest.TestCase):
             (root / "libraries" / TARGETS[target]["jar"]["path"]).unlink()
             result = run_installer(root, target)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("缺少", result.stderr)
+            self.assertIn("Missing", result.stderr)
             self.assertEqual(output.read_bytes(), before)
 
     def test_missing_input_fails(self) -> None:
@@ -292,7 +295,7 @@ class InstallerTest(unittest.TestCase):
             (root / "libraries" / TARGETS[target]["jar"]["path"]).unlink()
             result = run_installer(root, target)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("缺少", result.stderr)
+            self.assertIn("Missing", result.stderr)
             for entry in output_entries(self.templates[target]):
                 self.assertFalse((root / "libraries" / entry["path"]).exists())
 
@@ -306,7 +309,7 @@ class InstallerTest(unittest.TestCase):
             path.write_bytes(data)
             result = run_installer(root, target)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("sha1 不符", result.stderr)
+            self.assertIn("sha1 mismatch", result.stderr)
             for entry in output_entries(self.templates[target]):
                 self.assertFalse((root / "libraries" / entry["path"]).exists())
 
@@ -317,6 +320,7 @@ class InstallerTest(unittest.TestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Usage:", result.stdout)
         for target in TARGETS:
             self.assertIn(target, result.stdout)
 
@@ -325,12 +329,12 @@ class InstallerTest(unittest.TestCase):
             root = stage_root(pathlib.Path(text))
             result = run_installer(root, "3.0.0")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("不支持的 lwjgl 版本", result.stderr)
+            self.assertIn("Unsupported lwjgl version", result.stderr)
             result = subprocess.run(
                 ["java", "-jar", str(INSTALLER)], capture_output=True, text=True
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("缺少 --minecraft-dir", result.stderr)
+            self.assertIn("Missing --minecraft-dir", result.stderr)
             missing = root / "missing"
             result = subprocess.run(
                 [
@@ -346,7 +350,7 @@ class InstallerTest(unittest.TestCase):
                 text=True,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Minecraft 目录不存在", result.stderr)
+            self.assertIn("Minecraft directory does not exist", result.stderr)
 
 
 if __name__ == "__main__":
