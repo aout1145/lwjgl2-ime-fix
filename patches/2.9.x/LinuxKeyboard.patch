@@ -1,0 +1,69 @@
+--- a/src/java/org/lwjgl/opengl/LinuxKeyboard.java
++++ b/src/java/org/lwjgl/opengl/LinuxKeyboard.java
+@@ -38,1 +38,2 @@
++import java.io.File;
+ import java.nio.ByteBuffer;
+@@ -44,2 +44,3 @@
+ import org.lwjgl.LWJGLUtil;
++import org.lwjgl.Sys;
+ import org.lwjgl.input.Keyboard;
+@@ -58,3 +58,6 @@
+ 	private final long xic;
+ 
++	private static boolean ime_helper_loaded;
++	private static boolean ime_helper_failed;
++
+ 	private final int numlock_mask;
+@@ -166,3 +166,36 @@
+ 	private static native void closeIM(long xim);
+ 
++	void setICFocus(boolean focused) {
++		if (xic == 0 || ime_helper_failed)
++			return;
++		try {
++			if (!ime_helper_loaded) {
++				String name = Sys.is64Bit() ? "lwjgl2_ime_fix64" : "lwjgl2_ime_fix";
++				String library_path = System.getProperty("org.lwjgl.librarypath");
++				boolean loaded = false;
++				if (library_path != null) {
++					for (String dir : library_path.split(File.pathSeparator)) {
++						File candidate = new File(dir, System.mapLibraryName(name));
++						if (candidate.isFile()) {
++							System.load(candidate.getAbsolutePath());
++							loaded = true;
++							break;
++						}
++					}
++				}
++				if (!loaded)
++					System.loadLibrary(name);
++				ime_helper_loaded = true;
++			}
++			nSetICFocus(xic, focused);
++		} catch (UnsatisfiedLinkError e) {
++			ime_helper_failed = true;
++			LWJGLUtil.log("Failed to load IME helper: " + e.getMessage());
++		} catch (SecurityException e) {
++			ime_helper_failed = true;
++			LWJGLUtil.log("Failed to load IME helper: " + e.getMessage());
++		}
++	}
++	private static native void nSetICFocus(long xic, boolean focused);
++
+ 	public void read(ByteBuffer buffer) {
+@@ -232,1 +232,3 @@
+-				putKeyboardEvent(0, (byte)0, ch, nanos, repeat);
++				// 同一按键一次查出多个字符时，后续字符没有自己的按键事件，
++				// 必须以「按下」入队，游戏才会接收。
++				putKeyboardEvent(0, (byte)1, ch, nanos, repeat);
+@@ -312,2 +312,5 @@
+ 		byte key_state = getKeyState(event_type);
+-		boolean repeat = key_state == key_down_buffer[keycode];
++		// XIM 提交的合成事件 X keycode 为 0，没有配对释放；这类事件只代表字符，
++		// 不参与按键重复判定，也不写入按下状态，否则后续提交会被当成 repeat 丢掉。
++		boolean synthetic = event_keycode == 0;
++		boolean repeat = !synthetic && key_state == key_down_buffer[keycode];
+@@ -314,1 +314,2 @@
+-		key_down_buffer[keycode] = key_state;
++		if (!synthetic)
++			key_down_buffer[keycode] = key_state;

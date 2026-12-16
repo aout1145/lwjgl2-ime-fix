@@ -1,0 +1,96 @@
+--- a/src/java/org/lwjgl/opengl/WindowsDisplay.java
++++ b/src/java/org/lwjgl/opengl/WindowsDisplay.java
+@@ -44,1 +44,2 @@
++import java.io.File;
+ import java.lang.reflect.Method;
+@@ -51,3 +51,5 @@
+ import org.lwjgl.MemoryUtil;
++import org.lwjgl.Sys;
+ import org.lwjgl.input.Cursor;
++import org.lwjgl.input.Keyboard;
+ import org.lwjgl.input.Mouse;
+@@ -182,2 +182,8 @@
+ 	private WindowsKeyboard keyboard;
+ 	private WindowsMouse mouse;
++	private boolean ime_disabled;
++	private boolean ime_grabbed;
++	private boolean ime_repeat_enabled;
++	private boolean ime_text_input;
++	private static boolean ime_helper_loaded;
++	private static boolean ime_helper_failed;
+@@ -320,3 +320,10 @@
++		if (ime_disabled) {
++			nSetImeEnabled(getHwnd(), true);
++			ime_disabled = false;
++		}
++		ime_grabbed = false;
++		ime_repeat_enabled = false;
++		ime_text_input = true;
+ 		nReleaseDC(hwnd, hdc);
+ 		nDestroyWindow(hwnd);
+ 		freeLargeIcon();
+@@ -553,2 +553,58 @@
++	private void updateIme() {
++		boolean grabbed = mouse != null && mouse.isGrabbed();
++		boolean repeat = Keyboard.areRepeatEventsEnabled();
++		if (grabbed) {
++			if (!ime_grabbed) {
++				// 刚抓取鼠标时 repeat 可能是进游玩前残留的状态，先按游玩处理。
++				ime_text_input = false;
++			} else if (!repeat) {
++				ime_text_input = false;
++			} else if (!ime_repeat_enabled) {
++				// 抓取期间从关到开，才是 mod 主动打开的文字输入。
++				ime_text_input = true;
++			}
++		} else {
++			ime_text_input = true;
++		}
++		ime_grabbed = grabbed;
++		ime_repeat_enabled = repeat;
++		if (ime_helper_failed)
++			return;
++		boolean disable = grabbed && !ime_text_input;
++		if (disable == ime_disabled)
++			return;
++		try {
++			if (!ime_helper_loaded) {
++				String name = Sys.is64Bit() ? "lwjgl2_ime_fix64" : "lwjgl2_ime_fix";
++				String library_path = System.getProperty("org.lwjgl.librarypath");
++				boolean loaded = false;
++				if (library_path != null) {
++					for (String dir : library_path.split(File.pathSeparator)) {
++						File candidate = new File(dir, System.mapLibraryName(name));
++						if (candidate.isFile()) {
++							System.load(candidate.getAbsolutePath());
++							loaded = true;
++							break;
++						}
++					}
++				}
++				if (!loaded)
++					System.loadLibrary(name);
++				ime_helper_loaded = true;
++			}
++			nSetImeEnabled(getHwnd(), !disable);
++			ime_disabled = disable;
++		} catch (UnsatisfiedLinkError e) {
++			ime_helper_failed = true;
++			LWJGLUtil.log("Failed to load IME helper: " + e.getMessage());
++		} catch (SecurityException e) {
++			ime_helper_failed = true;
++			LWJGLUtil.log("Failed to load IME helper: " + e.getMessage());
++		}
++	}
++
++	private static native void nSetImeEnabled(long hwnd, boolean enabled);
++
+ 	public void update() {
++		updateIme();
+ 		nUpdate();
+@@ -613,4 +613,5 @@
+ 		updateCursor();
++		updateIme();
+ 	}
+ 
+ 	public int getNativeCursorCapabilities() {

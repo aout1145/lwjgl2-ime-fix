@@ -275,7 +275,9 @@ class InstallerTest(unittest.TestCase):
             target = "2.9.1"
             result = run_installer(root, target)
             self.assertEqual(result.returncode, 0, result.stderr)
-            output = root / "libraries" / output_entries(self.templates[target])[0]["path"]
+            output = (
+                root / "libraries" / output_entries(self.templates[target])[0]["path"]
+            )
             before = output.read_bytes()
             (root / "libraries" / TARGETS[target]["jar"]["path"]).unlink()
             result = run_installer(root, target)
@@ -307,6 +309,16 @@ class InstallerTest(unittest.TestCase):
             self.assertIn("sha1 不符", result.stderr)
             for entry in output_entries(self.templates[target]):
                 self.assertFalse((root / "libraries" / entry["path"]).exists())
+
+    def test_help_lists_all_targets(self) -> None:
+        result = subprocess.run(
+            ["java", "-jar", str(INSTALLER), "--help"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for target in TARGETS:
+            self.assertIn(target, result.stdout)
 
     def test_invalid_arguments_fail(self) -> None:
         with temp_dir() as text:

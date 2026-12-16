@@ -18,7 +18,8 @@ import java.util.TreeMap;
 public final class Installer {
     private static final String USAGE =
             "用法: java -jar lwjgl2-ime-fix-installer-<版本>.jar "
-                    + "--minecraft-dir <目录> --lwjgl-version <2.9.1|2.9.4-nightly-20150209>";
+                    + "--minecraft-dir <目录> --lwjgl-version "
+                    + "<2.9.0|2.9.1-nightly-20131120|2.9.1|2.9.4-nightly-20150209>";
 
     private Installer() {}
 

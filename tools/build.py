@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """把输入法补丁编译成「类覆盖 jar」，并验证上游源码与产物。
 
+共享补丁在 patches/2.9.x/，构建时应用到 cache/src/ 的上游源码再编译。
 产物只有几十 KB：只含我们改写的四个类，安装时覆盖进官方 lwjgl.jar 的副本
 （步骤见 README）。
 
@@ -30,6 +31,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CACHE = ROOT / "cache"
 OUT = ROOT / "out"
 BUILD = ROOT / "build"
+PATCHES = ROOT / "patches" / "2.9.x"
 
 TARGETS = {
     "2.9.4-nightly-20150209": {
@@ -71,6 +73,42 @@ TARGETS = {
             "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1/lwjgl-platform-2.9.1-natives-windows.jar",
             "sha1": "4c517eca808522457dd95ee8fc1fbcdbb602efbe",
             "size": 611334,
+        },
+    },
+    "2.9.1-nightly-20131120": {
+        "ref": "5c288b8d75e912441b1a41a6cd8ac82ede564711",
+        "jar": {
+            "path": "org/lwjgl/lwjgl/lwjgl/2.9.1-nightly-20131120/lwjgl-2.9.1-nightly-20131120.jar",
+            "sha1": "8e4b196ac3cbd364d8bdb245a055db81426a3304",
+            "size": 1014767,
+        },
+        "natives_linux": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1-nightly-20131120/lwjgl-platform-2.9.1-nightly-20131120-natives-linux.jar",
+            "sha1": "94860428a5a2c5b5bbd28f0f7a7328cb09e19e61",
+            "size": 571429,
+        },
+        "natives_windows": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.1-nightly-20131120/lwjgl-platform-2.9.1-nightly-20131120-natives-windows.jar",
+            "sha1": "d2330e003d621521b11dc729a8f8d5aa21875ca7",
+            "size": 611339,
+        },
+    },
+    "2.9.0": {
+        "ref": "8deac76a5b374ce2f1011c772f989c3368c935d6",
+        "jar": {
+            "path": "org/lwjgl/lwjgl/lwjgl/2.9.0/lwjgl-2.9.0.jar",
+            "sha1": "5654d06e61a1bba7ae1e7f5233e1106be64c91cd",
+            "size": 994633,
+        },
+        "natives_linux": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.0/lwjgl-platform-2.9.0-natives-linux.jar",
+            "sha1": "2ba5dcb11048147f1a74eff2deb192c001321f77",
+            "size": 569061,
+        },
+        "natives_windows": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.0/lwjgl-platform-2.9.0-natives-windows.jar",
+            "sha1": "3f11873dc8e84c854ec7c5a8fd2e869f8aaef764",
+            "size": 609967,
         },
     },
 }
@@ -164,6 +202,55 @@ def stubs() -> pathlib.Path:
     sources = sorted((ROOT / "tools" / "stubs").rglob("*.java"))
     run("javac", "--release", "8", "-nowarn", "-d", str(classes), *map(str, sources))
     return classes
+
+
+def apply_patch(source: str, patch: str, label: str) -> str:
+    """应用共享 unified diff；忽略行号，要求每段原文在当前文件中唯一匹配。"""
+    lines = source.splitlines()
+    suffix = source[len("\n".join(lines)) :]
+    hunks: list[tuple[list[str], list[str]]] = []
+    old_lines: list[str] | None = None
+    new_lines: list[str] = []
+    for raw in patch.splitlines():
+        if raw.startswith(("--- ", "+++ ")):
+            continue
+        if raw.startswith("@@"):
+            if old_lines is not None:
+                hunks.append((old_lines, new_lines))
+            old_lines, new_lines = [], []
+            continue
+        if old_lines is None:
+            raise SystemExit(f"{label}: 补丁缺少 @@ 区段")
+        tag, body = (raw[:1], raw[1:]) if raw else (" ", "")
+        if tag == " ":
+            old_lines.append(body)
+            new_lines.append(body)
+        elif tag == "-":
+            old_lines.append(body)
+        elif tag == "+":
+            new_lines.append(body)
+        elif tag == "\\":
+            continue
+        else:
+            raise SystemExit(f"{label}: 无法解析补丁行: {raw!r}")
+    if old_lines is not None:
+        hunks.append((old_lines, new_lines))
+    if not hunks:
+        raise SystemExit(f"{label}: 补丁为空")
+    for index, (old, new) in enumerate(hunks, 1):
+        matches = [
+            position
+            for position in range(len(lines) - len(old) + 1)
+            if lines[position : position + len(old)] == old
+        ]
+        if len(matches) != 1:
+            raise SystemExit(
+                f"{label}: 共享补丁第 {index} 段匹配到 {len(matches)} 处，"
+                "请检查上游源码或补丁上下文"
+            )
+        position = matches[0]
+        lines[position : position + len(old)] = new
+    return "\n".join(lines) + suffix
 
 
 def javap(class_file: pathlib.Path) -> str:
@@ -356,9 +443,19 @@ def build(target: str, jar_override: str | None, check: bool) -> dict:
 
     classes = work / "classes"
     classes.mkdir()
-    sources = sorted(
-        (ROOT / "src" / target / "org" / "lwjgl" / "opengl").glob("*.java")
-    )
+    sources_dir = work / "sources"
+    sources_dir.mkdir()
+    sources = []
+    for name in CLASSES:
+        upstream_source = fetch_source(target, name)
+        patched_source = apply_patch(
+            upstream_source.read_text(),
+            (PATCHES / f"{name}.patch").read_text(),
+            f"{target}/{name}",
+        )
+        output = sources_dir / f"{name}.java"
+        output.write_text(patched_source)
+        sources.append(output)
     run(
         "javac",
         "--release",

@@ -1,0 +1,70 @@
+--- a/src/java/org/lwjgl/opengl/LinuxDisplay.java
++++ b/src/java/org/lwjgl/opengl/LinuxDisplay.java
+@@ -57,2 +57,3 @@
+ import org.lwjgl.MemoryUtil;
++import org.lwjgl.input.Keyboard;
+ import org.lwjgl.opengl.XRandR.Screen;
+@@ -145,2 +145,6 @@
+ 	private boolean resizable;
++	private boolean ime_grabbed;
++	private boolean ime_repeat_enabled;
++	private boolean ime_text_input;
++	private boolean ime_disabled;
+ 	private boolean resized;
+@@ -583,2 +583,8 @@
+ 			ungrabKeyboard();
++			if (keyboard != null && ime_disabled)
++				keyboard.setICFocus(true);
++			ime_grabbed = false;
++			ime_repeat_enabled = false;
++			ime_text_input = true;
++			ime_disabled = false;
+ 			nDestroyWindow(getDisplay(), getWindow());
+@@ -849,2 +849,28 @@
++	private void updateIme() {
++		boolean repeat = Keyboard.areRepeatEventsEnabled();
++		if (grab) {
++			if (!ime_grabbed) {
++				// 刚抓取鼠标时 repeat 可能是进游玩前残留的状态，先按游玩处理。
++				ime_text_input = false;
++			} else if (!repeat) {
++				ime_text_input = false;
++			} else if (!ime_repeat_enabled) {
++				// 抓取期间从关到开，才是 mod 主动打开的文字输入。
++				ime_text_input = true;
++			}
++		} else {
++			ime_text_input = true;
++		}
++		ime_grabbed = grab;
++		ime_repeat_enabled = repeat;
++
++		boolean disable = grab && !ime_text_input;
++		if (keyboard == null || disable == ime_disabled)
++			return;
++		keyboard.setICFocus(!disable);
++		ime_disabled = disable;
++	}
++
+ 	private void processEvents() {
++		updateIme();
+ 		while (LinuxEvent.getPending(getDisplay()) > 0) {
+@@ -854,1 +854,13 @@
+-			if (event_window != getWindow() || event_buffer.filterEvent(event_window) ||
++			// XIM 的协议消息来自输入法自己的窗口，必须先经过 XFilterEvent，否则输入法
++			// 收不到事件、无法开始合成。提交的字符串由 Xlib 以 keycode = 0 的合成
++			// KeyPress 放回队列，交给下面的正常按键分支处理。
++			// 鼠标被抓说明在游玩中，按键是快捷键不是文字：不交给输入法，否则中文模式下
++			// WASD / E 等会被输入法吃掉。输入法协议消息仍要经过 XFilterEvent。
++			// 例外：游玩中自己开文字输入的 mod 会把 repeat events 打开，仍交给输入法。
++			boolean playing = grab
++					&& (event_buffer.getType() == LinuxEvent.KeyPress
++					|| event_buffer.getType() == LinuxEvent.KeyRelease)
++					&& !ime_text_input;
++			if (!playing && event_buffer.filterEvent(event_window))
++				continue;
++			if (event_window != getWindow() ||
+@@ -1146,2 +1146,3 @@
+ 				mouse.changeGrabbed(grab, shouldWarpPointer());
++				updateIme();
+ 			}
