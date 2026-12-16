@@ -5,9 +5,10 @@ LWJGL 2.9.x 的输入法修复分支，让 Minecraft 老版本在 Windows / Linu
 
 | 版本线 | 覆盖的 Minecraft | 官方 lwjgl jar sha1 |
 |---|---|---|
-| `2.9.4-nightly-20150209` | 1.8.2 – 1.12.2（Windows / Linux） | `697517568c68e78ae0b4544145af031c81082dfe` |
-| `2.9.1` | 1.7.5 – 1.8.1（Windows / Linux） | `f58c5aabcef0e41718a564be9f8e412fff8db847` |
-| `2.9.1-nightly-20131120` | 1.7.3 / 1.7.4（Windows / Linux） | `8e4b196ac3cbd364d8bdb245a055db81426a3304` |
+| `2.9.4-nightly-20150209` | 1.8.2-pre7 – 1.12.2（Windows / Linux） | `697517568c68e78ae0b4544145af031c81082dfe` |
+| `2.9.3` | 1.8.2-pre5 – 1.8.2-pre6（Windows / Linux） | `3df168ac74e4a8c96562cdff24ad352e255bf89c` |
+| `2.9.1` | 14w02a – 1.8.2-pre4（Windows / Linux） | `f58c5aabcef0e41718a564be9f8e412fff8db847` |
+| `2.9.1-nightly-20131120` | 13w47a – 1.7.4（Windows / Linux） | `8e4b196ac3cbd364d8bdb245a055db81426a3304` |
 | `2.9.0` | 1.7.2 及更早（Windows / Linux） | `5654d06e61a1bba7ae1e7f5233e1106be64c91cd` |
 
 仅覆盖 Windows / Linux；macOS 与 1.13+ 不在本分支范围内，见「待做」与「不解决」。
@@ -36,7 +37,7 @@ Windows 与 Linux 都用「抓取沿 + repeat 变化」判断文字输入：抓�
 ## 产物
 
 Release 只发布 `out/lwjgl2-ime-fix-installer-<版本>.jar`，`<版本>` 取自仓库根目录的
-`VERSION` 文件。jar 内嵌四条版本线的类补丁、辅助库、`install_profile.json` 和
+`VERSION` 文件。jar 内嵌五条版本线的类补丁、辅助库、`install_profile.json` 和
 `versions/<lwjgl版本>/version.json`。
 
 installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联网、不写 `versions/`，
@@ -47,23 +48,24 @@ installer 代码兼容 Java 8，不引入第三方依赖，不做 GUI、不联�
 
 启动器读取 installer jar 根目录的 `install_profile.json`，按 `--lwjgl-version` 选择
 `targets.<lwjgl版本>`。每条线的 `libraries` 用标准 Mojang library 结构列出需要预先
-下载到 `<root>/libraries/` 并校验 `sha1` / `size` 的官方库。`2.9.4-nightly-20150209`
-另有 22 字节的 `lwjgl-platform` 空主 jar；其余版本线的 `lwjgl-platform` 只有
-Linux/Windows 两个 classifiers。
+下载到 `<root>/libraries/` 并校验 `sha1` / `size` 的官方库。`2.9.3` 与
+`2.9.4-nightly-20150209` 另有 22 字节的 `lwjgl-platform` 空主 jar；其余版本线的
+`lwjgl-platform` 只有 Linux/Windows 两个 classifiers。
 
 调用 installer：
 
 ```bash
-java -jar lwjgl2-ime-fix-installer-0.1.0.jar \
+java -jar lwjgl2-ime-fix-installer-0.1.1.jar \
     --minecraft-dir <root> \
-    --lwjgl-version <2.9.0|2.9.1-nightly-20131120|2.9.1|2.9.4-nightly-20150209>
+    --lwjgl-version <2.9.0|2.9.1-nightly-20131120|2.9.1|2.9.3|2.9.4-nightly-20150209>
 ```
 
 - 支持 `--help`；失败时非 0 退出并在 stderr 打印原因。
 - 按清单定位并校验输入文件，缺失或不符直接报错；目标文件已存在且校验通过时跳过生成。
 - 在 `<root>/libraries/` 的补丁坐标下生成补丁库，版本串为
-  `<上游版本>-<补丁版本>-ime-fix`：`lwjgl-*.jar`、仅 `2.9.4-nightly-20150209` 才有的
-  `lwjgl-platform-*.jar`，以及打过补丁并附带辅助库的 Linux/Windows natives jar。
+  `<上游版本>-<补丁版本>-ime-fix`：`lwjgl-*.jar`、仅 `2.9.3` 与
+  `2.9.4-nightly-20150209` 才有的 `lwjgl-platform-*.jar`，以及打过补丁并附带辅助库的
+  Linux/Windows natives jar。
 - 生成后按内嵌 `version.json` 核对 `sha1` / `size`，不一致报错。
 
 jar 内 `versions/<lwjgl版本>/version.json` 是固定模板，只含 `id`、`releaseTime`、
@@ -87,7 +89,7 @@ tools/installer.py              # 编译辅助库、打包并验证统一的 ins
 ```
 
 共享补丁位于 `patches/2.9.x/`，四个类各一份，构建时应用到 `cache/src/` 的上游源码后
-再编译。`--check` 对四条版本线先用未改动的上游源码重编译，要求指令流与官方 class
+再编译。`--check` 对五条版本线先用未改动的上游源码重编译，要求指令流与官方 class
 一致；再比较补丁后的 class，只允许预期的方法变化。`tools/installer.py` 先编译 `native/` 下的
 Linux/Windows 辅助库（没有 mingw-w64 时可用 `--linux-only` 复用 `out/` 里已有的 DLL），
 再编译并打包 installer，在临时目录生成所有版本线的补丁库并校验内嵌的 `sha1` / `size`。
@@ -98,11 +100,11 @@ Linux/Windows 辅助库（没有 mingw-w64 时可用 `--linux-only` 复用 `out/
 `.minecraft` 上执行一次 installer，再解压生成的 natives jar 并用补丁库运行探针：
 
 ```bash
-java -jar out/lwjgl2-ime-fix-installer-0.1.0.jar \
+java -jar out/lwjgl2-ime-fix-installer-0.1.1.jar \
     --minecraft-dir <root> --lwjgl-version 2.9.4-nightly-20150209
 javac -cp cache/lwjgl-2.9.4-nightly-20150209.jar -d /tmp/probe tools/probe/ImeProbe.java
 ROOT=<root>
-PATCH=2.9.4-nightly-20150209-0.1.0-ime-fix
+PATCH=2.9.4-nightly-20150209-0.1.1-ime-fix
 unzip -q "$ROOT/libraries/org/lwjgl/lwjgl/lwjgl-platform/$PATCH/lwjgl-platform-$PATCH-natives-linux.jar" -d /tmp/natives
 java -cp "/tmp/probe:$ROOT/libraries/org/lwjgl/lwjgl/lwjgl/$PATCH/lwjgl-$PATCH.jar" \
     -Djava.library.path=/tmp/natives ImeProbe 10
@@ -126,6 +128,6 @@ Windows 上把对应 `natives-windows` jar 解压到 natives 目录，`-cp` 改�
 
 ## 待做
 
-- **macOS**：1.8 起的 `2.9.2-nightly-20140822`、1.7.5–1.8.1 的 `2.9.1` osx jar，
-  以及 1.7.4 及更早旧版本线的 osx jar 走 Cocoa，`insertText:` 是另一条 native 回调，
-  需要单独的类改动、实机验证和同样的按键冲突门槛。
+- **macOS**：`1.8-pre3` 起的 `2.9.2-nightly-20140822`、`14w02a – 1.8-pre2` 的
+  `2.9.1` osx jar，以及 `13w47a` 及更早旧版本线的 osx jar 走 Cocoa，`insertText:` 是
+  另一条 native 回调，需要单独的类改动、实机验证和同样的按键冲突门槛。

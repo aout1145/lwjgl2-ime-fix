@@ -57,6 +57,29 @@ TARGETS = {
             "size": 613748,
         },
     },
+    "2.9.3": {
+        "ref": "lwjgl2.9.3",
+        "jar": {
+            "path": "org/lwjgl/lwjgl/lwjgl/2.9.3/lwjgl-2.9.3.jar",
+            "sha1": "3df168ac74e4a8c96562cdff24ad352e255bf89c",
+            "size": 1053471,
+        },
+        "platform": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.3/lwjgl-platform-2.9.3.jar",
+            "sha1": "b04f3ee8f5e43fa3b162981b50bb72fe1acabb33",
+            "size": 22,
+        },
+        "natives_linux": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.3/lwjgl-platform-2.9.3-natives-linux.jar",
+            "sha1": "b1eafe80093381c56415731e1d64279e6140bcd0",
+            "size": 578675,
+        },
+        "natives_windows": {
+            "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.3/lwjgl-platform-2.9.3-natives-windows.jar",
+            "sha1": "fbc2afb3e288578e9942578decb6291a490549a0",
+            "size": 613744,
+        },
+    },
     "2.9.1": {
         "ref": "lwjgl2.9.1",
         "jar": {
